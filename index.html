@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
 <meta name="color-scheme" content="dark" />
 <meta name="theme-color" content="#000000" />
 <meta name="mobile-web-app-capable" content="yes" />
@@ -20,13 +20,16 @@
     --blue:#2f7bff; --magenta:#c026d3; --cyan:#38bdf8;
   }
   html{ background:var(--bg); }
+  html,body{ -webkit-text-size-adjust:100%; text-size-adjust:100%; touch-action:manipulation; overscroll-behavior:none; }
+  body{ -webkit-user-select:none; user-select:none; }
+  input,textarea,select,.raw,.rawmain{ -webkit-user-select:text; user-select:text; }
   body{
     margin:0; background:var(--bg); color:var(--text);
     font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;
     padding-bottom:max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px));
   }
   button{ font:inherit; color:inherit; background:none; border:0; cursor:pointer; min-height:2.25rem; }
-  .wrap{ max-width:760px; margin:0 auto; padding:14px 14px 28px; }
+  .wrap{ max-width:760px; margin:0 auto; padding:calc(14px + env(safe-area-inset-top,0px)) calc(14px + env(safe-area-inset-right,0px)) 28px calc(14px + env(safe-area-inset-left,0px)); }
 
   /* header */
   .route{ display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; }
@@ -148,7 +151,7 @@
   @keyframes sp{ to{ transform:rotate(360deg); } }
   @media (prefers-reduced-motion: reduce){ .spin{ animation:none; } }
 </style>
-<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.svg"><link rel="icon" href="icon.svg"></head>
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon.svg"></head>
 <body>
 <div class="wrap">
   <div class="route">
@@ -204,7 +207,6 @@
   var NAMES = {
     WSSS:"Singapore, Changi", WSAP:"Singapore, Paya Lebar", WIDD:"Batam, Hang Nadim",
     WMKJ:"Johor Bahru, Senai", VTBD:"Bangkok, Don Mueang", VTBU:"U-Tapao / Pattaya",
-    WIIH:"Jakarta, Halim",
     RCKH:"Kaohsiung",
     RCTP:"Taipei",
     RJAA:"Tokyo Narita",
@@ -380,6 +382,7 @@
   var openSet = {};       // "section:icao" -> true
   var fetching = false;
   var lastRefreshAt = 0;
+  var lastMiss = 0, lastTotal = 0;   // stations that returned nothing on the last refresh
   var display = { format:"summary", show:"both" };
   try {
     var savedDisplay = JSON.parse(localStorage.getItem("aerowx:display")||"null");
@@ -427,10 +430,14 @@
     var p = { raw:raw, cavok:false, clouds:[], wx:[], ceiling:null, visM:null };
     for (var i=0;i<t.length;i++){
       var tok = t[i], m;
+      // Trend forecast and remarks are not current conditions: stop here.
+      if (/^(TEMPO|BECMG|INTER|RMK)$/.test(tok)) break;
       if (i===0 && /^[A-Z]{4}$/.test(tok)) { p.icao=tok; continue; }
       if ((m=tok.match(/^(\d{2})(\d{2})(\d{2})Z$/))) { p.day=+m[1]; p.hh=+m[2]; p.mm=+m[3]; continue; }
-      if ((m=tok.match(/^(VRB|\d{3})(\d{2,3})(?:G(\d{2,3}))?KT$/))) {
-        p.windDir = m[1]==="VRB" ? null : +m[1]; p.windKt=+m[2]; p.gust=m[3]?+m[3]:null; continue;
+      if ((m=tok.match(/^(VRB|\d{3})(\d{2,3})(?:G(\d{2,3}))?(KT|MPS)$/))) {
+        // windKt holds the speed as reported; windUnit says kt or mps (China reports MPS, shown as-is)
+        p.windDir = m[1]==="VRB" ? null : +m[1]; p.windKt=+m[2]; p.gust=m[3]?+m[3]:null;
+        p.windUnit = m[4]==="MPS" ? "mps" : "kt"; continue;
       }
       if (/^\d{3}V\d{3}$/.test(tok)) { p.windVar=tok; continue; }
       if (tok==="CAVOK") { p.cavok=true; p.visM=10000; continue; }
@@ -535,7 +542,7 @@
     if (!p) return '<div class="meta">Not available.</div>';
     var wx = p.wx.map(wxText).filter(Boolean).join(", ");
     var h = '<div class="decoded">';
-    h += dl("Wind", windText(p)+(p.windKt>0?" kt":"")+(p.windVar?" · varying "+p.windVar.replace("V","–")+"°":""));
+    h += dl("Wind", windText(p)+(p.windKt>0?" "+(p.windUnit||"kt"):"")+(p.windVar?" · varying "+p.windVar.replace("V","–")+"°":""));
     h += dl("Visibility", visText(p));
     h += dl("Weather", wx || (p.cavok ? "none significant" : ""));
     h += dl("Cloud", p.cavok ? "none below 5,000 ft" : (cloudListText(p.clouds) || (p.noCloud?"no significant cloud":"")));
@@ -552,9 +559,9 @@
     for (var i=0;i<tokens.length;i++){
       var tok=tokens[i], m;
       if ((m=tok.match(/^(VRB|\d{3})(\d{2,3})(?:G(\d{2,3}))?(KT|MPS)$/))){
-        var conv = m[4]==="MPS" ? 1.944 : 1;
-        var spd=Math.round(+m[2]*conv), gst=m[3]?Math.round(+m[3]*conv):null;
-        out.push("Wind "+(spd===0?"calm":((m[1]==="VRB"?"variable":pad3(+m[1])+"°")+" "+spd+" kt"+(gst?" gust "+gst+" kt":""))));
+        var u = m[4]==="MPS" ? "mps" : "kt";   // as reported, no conversion
+        var spd=+m[2], gst=m[3]?+m[3]:null;
+        out.push("Wind "+(spd===0?"calm":((m[1]==="VRB"?"variable":pad3(+m[1])+"°")+" "+spd+" "+u+(gst?" gust "+gst+" "+u:""))));
         continue;
       }
       if (tok==="CAVOK"){ out.push("CAVOK — vis 10 km+, no cloud below 5,000 ft, no significant weather"); continue; }
@@ -581,8 +588,12 @@
     if (clouds.length) out.push("Cloud "+cloudListText(clouds));
     return out;
   }
+  function ord(dd){
+    var n=+dd, s=(n%100>=11&&n%100<=13) ? "th" : (["th","st","nd","rd"][n%10]||"th");
+    return n+s;
+  }
   function tafPeriodText(a,b){
-    function t(x){ return x.slice(0,2)+"th "+x.slice(2,4)+":00Z"; }
+    function t(x){ return ord(x.slice(0,2))+" "+x.slice(2,4)+":00Z"; }
     return t(a)+" – "+t(b);
   }
   function decodedTafHtml(taf){
@@ -598,7 +609,7 @@
     while (i<toks.length){
       var tok=toks[i], m;
       if ((m=tok.match(/^FM(\d{2})(\d{2})(\d{2})$/))){
-        periods.push({head:"From "+m[1]+"th "+m[2]+":"+m[3]+"Z", toks:[]}); i++; continue;
+        periods.push({head:"From "+ord(m[1])+" "+m[2]+":"+m[3]+"Z", toks:[]}); i++; continue;
       }
       if (/^(BECMG|TEMPO|INTER)$/.test(tok) && /^\d{4}\/\d{4}$/.test(toks[i+1]||"")){
         var lbl = tok==="BECMG"?"Becoming":(tok==="TEMPO"?"Temporary":"Intermittent");
@@ -686,7 +697,7 @@
       var wx = p.wx.map(wxText).filter(Boolean).join(", ");
       var cloud = cloudText(p);
       h += '<span class="r2"><span class="left">'
-         + '<span class="wind">'+arrow+esc(windText(p))+(p.windKt>0?'<span class="kt">kt</span>':"")+'</span>'
+         + '<span class="wind">'+arrow+esc(windText(p))+(p.windKt>0?'<span class="kt">'+(p.windUnit||"kt")+'</span>':"")+'</span>'
          + (wx?'<span class="wx" style="display:block">'+esc(wx)+'</span>':"")
          + '<span class="vis" style="display:block">'+esc(visText(p))+'</span>'
          + (cloud?'<span class="cloud" style="display:block">'+esc(cloud)+'</span>':"")
@@ -768,6 +779,9 @@
     updateStatus();
   }
 
+  function missHtml(){
+    return lastMiss ? ' · <span style="color:var(--amber);font-weight:600">'+lastMiss+' of '+lastTotal+' stations not updated</span>' : "";
+  }
   function updateStatus(){
     var online = navigator.onLine;
     var dot=$("netDot"), txt=$("statusText"), banner=$("offlineBanner");
@@ -777,9 +791,10 @@
     } else if (savedAt){
       txt.innerHTML = (online?"Updated ":"Saved ")
         + fmtDay(savedAt)+" "+fmtSGT(savedAt)+" ("+fmtUTC(savedAt)+")"
-        + ' · <span class="saved">saved for offline ✓</span>';
+        + ' · <span class="saved">saved for offline ✓</span>'
+        + missHtml();
     } else {
-      txt.textContent = online ? "No weather saved yet — tap Update" : "Offline, nothing saved yet";
+      txt.innerHTML = (online ? "No weather saved yet — tap Update" : "Offline, nothing saved yet") + missHtml();
     }
     if (!online){
       banner.className="offline-banner show";
@@ -797,12 +812,30 @@
 
   /* ---------- cache ---------- */
   function cacheKey(dest){ return "aerowx:v1:"+dest; }
+  var MAX_AGE = 24*3600e3;   // saved weather older than this is discarded
   function loadCache(){
     data={}; savedAt=null;
     try {
       var raw=localStorage.getItem(cacheKey(route.dest));
-      if (raw){ var c=JSON.parse(raw); data=c.stations||{}; savedAt=c.savedAt||null; }
+      if (raw){
+        var c=JSON.parse(raw);
+        if (c.savedAt && Date.now()-c.savedAt<=MAX_AGE){ data=c.stations||{}; savedAt=c.savedAt; }
+        else localStorage.removeItem(cacheKey(route.dest));
+      }
     } catch(e){}
+  }
+  function pruneCaches(){
+    try {
+      for (var i=localStorage.length-1;i>=0;i--){
+        var k=localStorage.key(i);
+        if (!k || k.indexOf("aerowx:v1:")!==0) continue;
+        var c=null; try{ c=JSON.parse(localStorage.getItem(k)); }catch(e){}
+        if (!c || !c.savedAt || Date.now()-c.savedAt>MAX_AGE) localStorage.removeItem(k);
+      }
+    } catch(e){}
+  }
+  function expireIfOld(){
+    if (savedAt && Date.now()-savedAt>MAX_AGE){ data={}; savedAt=null; pruneCaches(); }
   }
   function saveCache(){
     try {
@@ -952,20 +985,20 @@
   function refresh(){
     if (fetching) return;
     if (!navigator.onLine){ updateStatus(); render(); return; }
-    fetching=true; lastRefreshAt=Date.now(); updateStatus();
-    var stations=allStations(route), idx=0, any=false;
+    fetching=true; lastRefreshAt=Date.now(); lastMiss=0; updateStatus();
+    var stations=allStations(route), idx=0, any=false, miss=0;
     function worker(){
       if (idx>=stations.length) return Promise.resolve();
       var icao=stations[idx++];
       return fetchStation(icao).then(function(got){
-        if (got) any=true;
+        if (got) any=true; else miss++;
         render();               // progressive: rows fill in as they arrive
         return worker();
       });
     }
     var pool=[]; for (var i=0;i<Math.min(4,stations.length);i++) pool.push(worker());
     Promise.all(pool).then(function(){
-      fetching=false;
+      fetching=false; lastMiss=miss; lastTotal=stations.length;
       if (any){ savedAt=Date.now(); saveCache(); }
       render();
     }).catch(function(){ fetching=false; render(); });
@@ -974,7 +1007,7 @@
   /* ---------- events ---------- */
   $("destSelect").addEventListener("change", function(e){
     for (var i=0;i<ROUTES.length;i++) if (ROUTES[i].dest===e.target.value) route=ROUTES[i];
-    openSet={};
+    openSet={}; lastMiss=0;
     loadCache();          // cached first, instantly — works offline
     render();
     try{ localStorage.setItem("aerowx:lastDest", route.dest); }catch(err){}
@@ -1003,6 +1036,7 @@
   window.addEventListener("offline", function(){ updateStatus(); });
   document.addEventListener("visibilitychange", function(){
     if (!document.hidden){
+      expireIfOld();
       render();   // refresh ages on return to app
       // ...and re-fetch if the shown weather is >10 min old (stale-report guard)
       if (navigator.onLine && Date.now()-lastRefreshAt>10*60000) refresh();
@@ -1010,11 +1044,17 @@
   });
   setInterval(function(){
     if (document.hidden || fetching) return;
+    expireIfOld();
     render();
     if (navigator.onLine && Date.now()-lastRefreshAt>10*60000) refresh();
   }, 60000);
 
-  /* ---------- PWA: install prompt, manifest, service worker ---------- */
+  /* ---------- zoom lock: kill pinch-zoom where the viewport flag is ignored ---------- */
+  ["gesturestart","gesturechange","gestureend"].forEach(function(ev){
+    document.addEventListener(ev, function(e){ e.preventDefault(); }, {passive:false});
+  });
+
+  /* ---------- PWA: install prompt, service worker ---------- */
   window.addEventListener("beforeinstallprompt", function(e){
     e.preventDefault(); deferredInstall=e; $("installBtn").hidden=false;
   });
@@ -1023,26 +1063,7 @@
     deferredInstall["prompt"]();
     deferredInstall.userChoice.then(function(){ deferredInstall=null; $("installBtn").hidden=true; });
   });
-  (function setupPwa(){
-    // Inline manifest so the single file is installable where supported;
-    // the exported package ships manifest.webmanifest + sw.js alongside.
-    try {
-      var icon="data:image/svg+xml,"+encodeURIComponent(
-        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'>"
-        +"<rect width='512' height='512' rx='110' fill='#000'/>"
-        +"<text x='256' y='345' font-size='260' text-anchor='middle' fill='#ff7a00' font-family='sans-serif' font-weight='bold'>Z</text></svg>");
-      var manifest={
-        name:"ZEPHYR", short_name:"ZEPHYR",
-        description:"METAR/TAF for base, destination, enroute and alternate airports — works offline in flight.",
-        start_url:".", scope:".", display:"standalone",
-        background_color:"#000000", theme_color:"#000000",
-        icons:[{src:icon,sizes:"512x512",type:"image/svg+xml",purpose:"any"}]
-      };
-      var link=document.createElement("link");
-      link.rel="manifest";
-      link.href=URL.createObjectURL(new Blob([JSON.stringify(manifest)],{type:"application/manifest+json"}));
-      document.head.appendChild(link);
-    } catch(e){}
+  (function setupSw(){
     // Service worker ships with the exported PWA package (sw.js caches the
     // shell + last weather). Registration quietly no-ops where absent.
     if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)){
@@ -1051,6 +1072,7 @@
   })();
 
   /* ---------- boot: cached first, then update ---------- */
+  pruneCaches();
   loadCache();
   render();
   if (navigator.onLine) refresh();
