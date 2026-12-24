@@ -91,6 +91,16 @@
   .eta-plain{ color:var(--gold); font-weight:700; }
   .decoded .period.eta-per{ color:var(--gold); }
   .decoded .eta-per{ background:rgba(255,196,0,.14); }
+  .rwy{ display:block; color:var(--faint); font-size:.76rem; letter-spacing:.03em; margin-top:2px; text-align:left; }
+  .rw{ font-size:.86rem; line-height:1.3; }
+  .rwr{ display:flex; gap:10px; padding:5px 0; border-top:1px solid var(--line); }
+  .rwr:first-child{ border-top:0; }
+  .rwr b{ flex:1.3; min-width:0; }
+  .rwr span{ flex:1; white-space:nowrap; }
+  .rwr .tail{ color:var(--amber); font-weight:700; }
+  .rwr .gst{ color:var(--dim); }
+  .rawwind{ margin-top:10px; padding-top:8px; border-top:1px solid var(--line); }
+  .rawwind .lbl{ color:var(--cyan); font-weight:700; font-size:.8rem; letter-spacing:.06em; margin-bottom:3px; }
   .badge.flag{ background:var(--red); color:#fff; font-weight:700; white-space:nowrap; }
   .badge.flag.amb{ background:var(--amber); color:#000; }
   .flags{ margin-top:3px; }
@@ -161,7 +171,7 @@
   .detail a{ color:var(--cyan); }
   .nodata{ color:var(--dim); font-size:.9rem; padding:2px 0; }
   /* Raw list (AeroWeather-style): name left, ICAO/badges/age right, raw inline */
-  .rawrow{ cursor:default; }
+  .rawrow{ cursor:pointer; }
   .rawrow .name{ font-size:1.08rem; font-weight:700; }
   .rawrow .icao{ font-size:1.05rem; font-weight:700; }
   .rawwrap{ display:flex; align-items:flex-start; gap:12px; margin-top:5px; }
@@ -284,7 +294,7 @@
     </ol>
   </div>
 
-  <p class="foot">METAR/TAF: MET Norway (api.met.no) and NOAA Aviation Weather Center, whichever report is newer, labelled by source; Indonesian stations NOAA does not carry come from BMKG; METAR also checks VATSIM when the others are missing or over 45 min old. While open, the app refreshes itself every few minutes. Enter an ETA to show the TAF groups in force at that time in gold. Flight category from ceiling &amp; visibility. Destination alternates: Combined Airport Briefing 02 Dec 2026 (A320). Enroute alternates curated — OFP/bug card prevails. Always cross-check against the OFP and official briefing before flight.</p>
+  <p class="foot">METAR/TAF: MET Norway (api.met.no) and NOAA Aviation Weather Center, whichever report is newer, labelled by source; Indonesian stations NOAA does not carry come from BMKG; METAR also checks VATSIM when the others are missing or over 45 min old. While open, the app refreshes itself every few minutes. Enter an ETA to show in gold the TAF groups in force within an hour either side of it. Runways and headings: OurAirports; tap a station for head/tail and crosswind per runway. Flight category from ceiling &amp; visibility. Destination alternates: Combined Airport Briefing 02 Dec 2026 (A320). Enroute alternates curated — OFP/bug card prevails. Always cross-check against the OFP and official briefing before flight.</p>
 </div>
 
 <script>
@@ -743,20 +753,23 @@
     segs.forEach(function(g,k){ g.e = k+1<segs.length ? segs[k+1].s : taf.length; });
     return segs;
   }
-  // Which groups apply at time T: the prevailing forecast (base, or the last
-  // FM already in effect) with every BECMG begun by T, plus any TEMPO/PROB
-  // window containing T. out=true when T is outside the TAF's validity.
+  // Which groups apply in the window ETA ± 1 h (A..B): the prevailing forecast
+  // at A (base, or the last FM already in effect), any FM starting inside the
+  // window, every BECMG begun by B, and any TEMPO/PROB period overlapping the
+  // window. out=true when the window is wholly outside the TAF's validity.
+  var ETA_WIN = 3600e3;
   function tafGold(taf,T){
     var r={ idx:{}, segs:[], on:false, out:false };
     if (!taf || T==null) return r;
-    var segs=tafSegs(taf), b=segs[0], p=0;
-    if (b.from==null || b.to==null || T<b.from || T>b.to){ r.out=true; return r; }
-    segs.forEach(function(g,k){ if (g.type==="FM" && g.from!=null && g.from<=T) p=k; });
+    var A=T-ETA_WIN, B=T+ETA_WIN, segs=tafSegs(taf), b=segs[0], p=0;
+    if (b.from==null || b.to==null || B<b.from || A>b.to){ r.out=true; return r; }
+    segs.forEach(function(g,k){ if (g.type==="FM" && g.from!=null && g.from<=A) p=k; });
     r.idx[p]=true;
     segs.forEach(function(g,k){
       if (k<=p || g.from==null) return;
-      if (g.type==="BECMG" && g.from<=T) r.idx[k]=true;
-      if (g.type==="TEMPO" && g.from<=T && T<=g.to) r.idx[k]=true;
+      if (g.type==="FM" && g.from<=B) r.idx[k]=true;
+      if (g.type==="BECMG" && g.from<=B) r.idx[k]=true;
+      if (g.type==="TEMPO" && g.from<=B && A<=g.to) r.idx[k]=true;
     });
     r.segs=segs; r.on=true;
     return r;
@@ -770,7 +783,7 @@
   }
   function etaNote(taf){
     var T=etaMs(); if (T==null) return "";
-    return tafGold(taf,T).out ? " · ETA outside this TAF" : " · gold = at ETA "+fmtUTC(T).replace(":","");
+    return tafGold(taf,T).out ? " · ETA outside this TAF" : " · gold = ETA "+fmtUTC(T).replace(":","")+" ± 1 h";
   }
   function setEta(str){
     var m=String(str||"").replace(/\D/g,"").match(/^(\d{2})(\d{2})$/);
@@ -794,7 +807,7 @@
       inp.value = T ? pad(d.getUTCHours())+pad(d.getUTCMinutes()) : "";
     }
     var typed=inp.value.replace(/\D/g,"");
-    if (T){ txt.className="eta-text"; txt.textContent="TAF at "+ord(new Date(T).getUTCDate())+" "+fmtUTC(T)+" in gold"; }
+    if (T){ txt.className="eta-text"; txt.textContent="TAF "+fmtUTC(T-ETA_WIN).replace("Z","")+"–"+fmtUTC(T+ETA_WIN)+" in gold (± 1 h)"; }
     else if (typed && document.activeElement!==inp){ txt.className="eta-text bad"; txt.textContent="4 digits, e.g. 0930"; }
     else { txt.className="eta-text bad"; txt.textContent=""; }
     $("etaClear").hidden=!T;
@@ -943,6 +956,41 @@
   }
 
   /* ---------- render ---------- */
+  // Runways: [low end, true heading, high end, true heading], from OurAirports
+  // (public-domain, community-maintained) — check against the charts.
+  var RWY = {"RCKH":[["09",92,"27",272]],"RCSS":[["10",92,"28",272]],"RCTP":[["05L",49,"23R",229],["05R",49,"23L",229]],"RJAA":[["16L",150,"34R",330],["16R",150,"34L",330]],"RJBB":[["06L",51,"24R",231],["06R",51,"24L",231]],"RJCC":[["01L",353,"19R",173],["01R",353,"19L",173]],"RJFF":[["16L",150,"34R",330],["16R",160,"34L",340]],"RJGG":[["18",169,"36",349]],"RJTT":[["04",35,"22",215],["05",43,"23",223],["16L",150,"34R",330],["16R",150,"34L",330]],"RKPC":[["07",58,"25",238],["13",126,"31",306]],"RKPK":[["18L",174,"36R",354],["18R",174,"36L",354]],"RKSI":[["15L",145,"33R",325],["15R",145,"33L",325],["16L",145,"34R",325],["16R",145,"34L",325]],"ROAH":[["18L",177,"36R",357],["18R",177,"36L",357]],"RPLC":[["02R",21,"20L",201]],"RPLL":[["06",60,"24",240],["13",135,"31",315]],"RPMD":[["05",49,"23",229]],"RPVI":[["02",24,"20",204]],"RPVK":[["05",49,"23",229]],"RPVM":[["04L",44,"22R",224],["04R",45,"22L",225]],"VANP":[["14",143,"32",323]],"VCBI":[["04",37,"22",217]],"VEBS":[["05",51,"23",231],["14",144,"32",324]],"VHHH":[["07C",71,"25C",251],["07L",74,"25R",254],["07R",71,"25L",251]],"VLLB":[["06",61,"24",241]],"VLVT":[["13",135,"31",315]],"VMMC":[["16",160,"34",340]],"VOBL":[["09L",90,"27R",270],["09R",92,"27L",272]],"VOCB":[["05",46,"23",226]],"VOCI":[["09",88,"27",268]],"VOHS":[["09L",90,"27R",270],["09R",90,"27L",270]],"VOMM":[["07",71,"25",251],["12",119,"30",299]],"VOTR":[["09",86,"27",266]],"VOTV":[["14",136,"32",316]],"VTBD":[["03L",30,"21R",210],["03R",29,"21L",209]],"VTBS":[["01",14,"19",194],["02L",14,"20R",194],["02R",14,"20L",194]],"VTBU":[["18",185,"36",5]],"VTCC":[["18",180,"36",0]],"VTCT":[["03",29,"21",209]],"VTSG":[["14",141,"32",321]],"VTSM":[["17",174,"35",354]],"VTSP":[["09",85,"27",265]],"VTSS":[["08",83,"26",263]],"VVCR":[["02L",19,"20R",199],["02R",20,"20L",200]],"VVDN":[["17L",172,"35R",352],["17R",172,"35L",352]],"VVNB":[["11L",107,"29R",287],["11R",107,"29L",287]],"VVPQ":[["10L",96,"28R",276],["10R",96,"28L",276]],"VVTS":[["07L",69,"25R",249],["07R",69,"25L",249]],"WAAA":[["03",29,"21",209],["13",130,"31",310]],"WADD":[["09",88,"27",268]],"WADL":[["13",127,"31",307]],"WAHI":[["11",110,"29",290]],"WALL":[["07",67,"25",247]],"WAMM":[["18",182,"36",2]],"WARR":[["10",98,"28",278]],"WBGG":[["07",68,"25",248]],"WBGR":[["02",25,"20",205]],"WBKK":[["02",23,"20",203]],"WBSB":[["03",31,"21",211]],"WIBB":[["18",182,"36",2]],"WICA":[["14",140,"32",320]],"WIDD":[["04",42,"22",222]],"WIHH":[["06",66,"24",246]],"WIII":[["06",68,"24",248],["07L",68,"25R",248],["07R",68,"25L",248]],"WIMM":[["05",50,"23",230]],"WIPP":[["11",113,"29",293]],"WMKC":[["10",100,"28",280]],"WMKD":[["18",183,"36",3]],"WMKI":[["04",41,"22",221]],"WMKJ":[["16",160,"34",340]],"WMKK":[["14L",146,"32R",326],["14R",146,"32L",326],["15",146,"33",326]],"WMKL":[["03",34,"21",214]],"WMKP":[["04",42,"22",222]],"WMSA":[["15",150,"33",330]],"WSAP":[["02",23,"20",203]],"WSSS":[["02C",23,"20C",203],["02L",23,"20R",203],["02R",23,"20L",203]],"ZBTJ":[["16L",154,"34R",334],["16R",155,"34L",335]],"ZGGG":[["01L",10,"19R",190],["01R",14,"19L",194],["02L",14,"20R",194],["02R",14,"20L",194],["03",14,"21",193]],"ZGHA":[["18L",177,"36R",357],["18R",177,"36L",357]],"ZGNN":[["04",47,"22",227],["05",47,"23",227]],"ZGOW":[["04",40,"22",220]],"ZGSZ":[["15",155,"33",335],["16L",155,"34R",335],["16R",153,"34L",333]],"ZHCC":[["12L",116,"30R",296],["12R",112,"30L",292]],"ZHHH":[["04",42,"22",222],["05L",46,"23R",226],["05R",50,"23L",230]],"ZJHK":[["09",90,"27",270],["10",100,"28",280]],"ZLXY":[["05L",49,"23R",229],["05R",50,"23L",230],["06L",49,"24R",229],["06R",60,"24L",229]],"ZPPP":[["03",39,"21",219],["04",39,"22",219]],"ZSAM":[["05",53,"23",233]],"ZSCN":[["03",23,"21",203]],"ZSFZ":[["03",27,"21",207],["04",27,"22",207]],"ZSHC":[["06",63,"24",243],["07",63,"25",243]],"ZSJN":[["01",0,"19",180]],"ZSNB":[["13",123,"31",303]],"ZSNJ":[["06",58,"24",238],["07",58,"25",238]],"ZSQD":[["16",160,"34",340],["17",170,"35",350]],"ZUCK":[["02L",17,"20R",197],["02R",19,"20L",199],["03L",30,"21R",210],["03R",17,"21L",197]],"ZYTX":[["06",49,"24",229]]};
+  function rwyLine(icao){
+    var r=RWY[icao];
+    return r ? '<span class="rwy">RWY '+r.map(function(x){ return x[0]+"/"+x[2]; }).join(" · ")+'</span>' : "";
+  }
+  // Head/tail and crosswind for each runway direction, best headwind first.
+  // METAR wind and these headings are both true, so no variation is applied.
+  function rwyWindHtml(icao,p){
+    var r=RWY[icao];
+    if (!r || !p || p.windKt==null) return "";
+    var u=p.windUnit||"kt";
+    if (p.windKt===0) return '<div class="rw">Wind calm.</div>';
+    if (p.windDir==null) return '<div class="rw">Wind variable '+p.windKt+" "+u+(p.gust?" gusting "+p.gust:"")+' — up to that much from any side.</div>';
+    var ends={};                      // heading -> runway idents (parallels share a row)
+    r.forEach(function(x){ (ends[x[1]]=ends[x[1]]||[]).push(x[0]); (ends[x[3]]=ends[x[3]]||[]).push(x[2]); });
+    function comp(spd,hdg){
+      var a=(p.windDir-hdg)*Math.PI/180;
+      return { head:Math.round(spd*Math.cos(a)), cross:Math.round(spd*Math.sin(a)) };
+    }
+    var rows=Object.keys(ends).map(function(h){
+      return { ids:ends[h].join(" "), c:comp(p.windKt,+h), g:p.gust?comp(p.gust,+h):null };
+    }).sort(function(a,b){ return b.c.head-a.c.head; });
+    function ht(c){ return c.head>=0 ? "head "+c.head : '<span class="tail">tail '+(-c.head)+'</span>'; }
+    function xw(c){ return "cross "+Math.abs(c.cross)+(c.cross ? (c.cross>0?" R":" L") : ""); }
+    return '<div class="rw">'+rows.map(function(o){
+      return '<div class="rwr"><b>'+esc(o.ids)+'</b><span>'+ht(o.c)+(o.g?' <span class="gst">G'+Math.abs(o.g.head)+'</span>':"")+'</span>'
+           + '<span>'+xw(o.c)+(o.g?' <span class="gst">G'+Math.abs(o.g.cross)+'</span>':"")+'</span></div>';
+    }).join("")+'</div>';
+  }
+  function rwyWindBlock(icao,p){
+    var w=rwyWindHtml(icao,p);
+    return w ? '<div class="lbl">RUNWAY WIND · '+esc(windText(p))+" "+(p.windKt>0?(p.windUnit||"kt"):"")+' · R/L = wind from right/left</div>'+w : "";
+  }
   var CAT_RANK = { VFR:0, MVFR:1, IFR:2, LIFR:3 };
   function flagsHtml(d){   // SPECI, category got worse (30 min), amended/corrected TAF
     var h="", tm;
@@ -958,10 +1006,10 @@
     var open = !!openSet[key];
     var inline = display.format!=="summary";
     if (display.format==="raw"){
-      var rh = '<div class="station inline"><div class="row rawrow">';
+      var rh = '<div class="station inline"><div class="row rawrow" data-key="'+key+'">';
       rh += '<span class="r1"><span class="badge '+it.cls+'">'+it.badge+'</span>'
           + '<span class="name">'+esc(NAMES[it.icao]||it.icao)+'</span>'
-          + '<span class="icao">'+it.icao+'</span></span>';
+          + '<span class="icao">'+it.icao+'</span></span>'+rwyLine(it.icao);
       var rAge = (p && p.obsMs!=null) ? (Date.now()-p.obsMs)/60000 : null;
       var rAgeCls = rAge==null?"":(rAge<=40?"fresh":(rAge<=60?"mid":"old"));
       rh += '<span class="rawwrap" style="display:flex"><span class="rawmain">'
@@ -975,13 +1023,14 @@
           + (rAge!=null ? '<span class="age '+rAgeCls+'">'+ageText(rAge)+'</span>' : "")
           + flagsHtml(d)
           + '</span></span>';
+      if (open && rwyWindBlock(it.icao,p)) rh += '<div class="rawwind">'+rwyWindBlock(it.icao,p)+'</div>';
       return rh + '</div></div>';
     }
     var h = '<div class="station'+(open?" open":"")+(inline?" inline":"")+'">';
     h += '<button class="row" data-key="'+key+'" aria-expanded="'+open+'">';
     h += '<span class="r1"><span class="badge '+it.cls+'">'+it.badge+'</span>'
        + '<span class="name">'+esc(NAMES[it.icao]||it.icao)+'</span>'
-       + '<span class="icao">'+it.icao+'</span></span>';
+       + '<span class="icao">'+it.icao+'</span></span>'+rwyLine(it.icao);
     if (!p){
       h += '<span class="r2"><span class="left"><span class="nodata">'
          + (fetching ? "Loading…" : "No data yet — tap Update on the ground")
@@ -1027,6 +1076,7 @@
              + (p.windVar?' · wind varying '+esc(p.windVar.replace("V","–"))+'°':'')
              + '</div>';
       }
+      h += rwyWindBlock(it.icao,p);
     } else {
       h += '<div class="lbl">METAR</div><div class="meta">Not available.</div>';
     }
@@ -1354,11 +1404,12 @@
   $("hlAdd").addEventListener("click", addHlRule);
   $("hlKw").addEventListener("keydown", function(e){ if (e.key==="Enter"){ e.preventDefault(); addHlRule(); } });
   $("sections").addEventListener("click", function(e){
-    if (display.format!=="summary") return;   // already inline — nothing to expand
+    if (display.format==="decoded") return;   // already inline — nothing to expand
     if (e.target.closest("a")) return;
     var b=e.target.closest(".row"); if (!b) return;
     var key=b.getAttribute("data-key");
     openSet[key]=!openSet[key];
+    if (display.format==="raw"){ render(); return; }   // raw list: tap shows runway wind
     var st=b.parentElement;
     st.classList.toggle("open", !!openSet[key]);
     b.setAttribute("aria-expanded", !!openSet[key]);
