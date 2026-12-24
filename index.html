@@ -1,0 +1,640 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<meta name="theme-color" content="#000000" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="ZEPHYR" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%23000'/%3E%3Ctext x='50' y='68' font-size='52' text-anchor='middle' fill='%23ff7a00' font-family='sans-serif' font-weight='bold'%3EZ%3C/text%3E%3C/svg%3E" />
+<title>ZEPHYR</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  :root{
+    --bg:#000; --panel:#161618; --panel2:#1e1e20; --line:#2a2a2d;
+    --text:#f5f5f7; --dim:#a7a7ad; --faint:#6e6e73;
+    --orange:#ff7a00; --green:#22c55e; --amber:#f5a623; --red:#ff453a;
+    --blue:#2f7bff; --magenta:#c026d3; --cyan:#38bdf8;
+  }
+  html{ background:var(--bg); }
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;
+    padding-bottom:max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px));
+  }
+  button{ font:inherit; color:inherit; background:none; border:0; cursor:pointer; min-height:2.25rem; }
+  .wrap{ max-width:760px; margin:0 auto; padding:14px 14px 28px; }
+
+  /* header */
+  .route{ display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; }
+  .route h1{ font-size:1.55rem; margin:0; letter-spacing:.01em; }
+  .route .arrow{ color:var(--orange); font-weight:700; }
+  .route .sub{ color:var(--dim); font-size:.85rem; }
+  .status{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:8px 0 12px; font-size:.82rem; color:var(--dim); }
+  .dot{ width:8px; height:8px; border-radius:50%; background:var(--green); flex:none; }
+  .dot.off{ background:var(--red); }
+  .dot.busy{ background:var(--amber); }
+  .saved{ color:var(--green); font-weight:600; }
+  .spacer{ flex:1; }
+  .btn{
+    background:var(--panel2); border:1px solid var(--line); border-radius:999px;
+    padding:7px 16px; font-weight:600; font-size:.85rem; min-height:36px;
+  }
+  .btn:active{ background:#2c2c2f; }
+  .btn.primary{ background:var(--orange); border-color:var(--orange); color:#000; }
+  .btn[disabled]{ opacity:.55; }
+
+  .offline-banner{
+    display:none; background:#3a2403; border:1px solid var(--orange); color:#ffd9b0;
+    border-radius:12px; padding:10px 12px; font-size:.88rem; margin:0 0 12px; line-height:1.45;
+  }
+  .offline-banner.show{ display:block; }
+  .offline-banner b{ color:var(--orange); }
+
+  /* destination picker */
+  .picker-label{ font-size:.78rem; color:var(--faint); text-transform:uppercase; letter-spacing:.08em; margin:4px 0 7px; }
+  .chips{ display:flex; flex-wrap:wrap; gap:7px; margin-bottom:16px; }
+  .chip{
+    background:var(--panel2); border:1px solid var(--line); border-radius:999px;
+    padding:8px 14px; font-weight:700; font-size:.9rem; min-height:38px; letter-spacing:.03em;
+  }
+  .chip small{ color:var(--dim); font-weight:500; margin-left:5px; letter-spacing:0; }
+  .chip[aria-pressed="true"]{ background:#fff; color:#000; border-color:#fff; }
+  .chip[aria-pressed="true"] small{ color:#444; }
+
+  /* sections + rows */
+  h2.section{
+    font-size:.8rem; color:var(--dim); text-transform:uppercase; letter-spacing:.09em;
+    margin:20px 2px 8px; display:flex; align-items:center; gap:8px;
+  }
+  .list{ background:var(--panel); border-radius:14px; overflow:hidden; }
+  .station + .station{ border-top:1px solid var(--line); }
+  .row{ display:block; width:100%; text-align:left; padding:11px 13px 10px; min-height:44px; }
+  .row:active{ background:var(--panel2); }
+  .r1{ display:flex; align-items:center; gap:7px; }
+  .name{ font-weight:650; font-size:1rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:1; min-width:0; }
+  .icao{ font-weight:600; color:var(--text); font-size:.95rem; letter-spacing:.04em; }
+  .r2{ display:flex; align-items:flex-start; gap:10px; margin-top:3px; }
+  .left{ flex:1; min-width:0; }
+  .wind{ font-size:1.02rem; font-weight:600; display:flex; align-items:center; gap:6px; }
+  .wind .kt{ font-size:.72rem; color:var(--dim); font-weight:500; margin-left:-3px; }
+  .wind-arrow{ color:var(--red); display:inline-block; font-size:.85rem; line-height:1; }
+  .vis{ color:var(--text); font-size:.9rem; margin-top:2px; }
+  .cloud{ color:var(--dim); font-size:.88rem; margin-top:1px; }
+  .wx{ color:var(--amber); font-size:.88rem; margin-top:1px; }
+  .right{ text-align:right; flex:none; }
+  .temp{ font-size:1.02rem; font-weight:650; display:flex; align-items:center; gap:6px; justify-content:flex-end; }
+  .dew{ color:var(--dim); font-size:.85rem; margin-top:2px; display:flex; gap:6px; align-items:center; justify-content:flex-end; }
+  .qnh{ color:var(--dim); font-size:.88rem; margin-top:1px; }
+  .age{ font-size:.82rem; font-weight:650; margin-top:1px; }
+  .age.fresh{ color:var(--green); } .age.mid{ color:var(--amber); } .age.old{ color:var(--red); }
+
+  .badge{
+    font-size:.68rem; font-weight:800; letter-spacing:.05em; border-radius:5px;
+    padding:2px 6px; line-height:1.25; flex:none; white-space:nowrap;
+  }
+  .badge.enr{ background:var(--orange); color:#000; box-shadow:0 0 0 1px #ffb066 inset; }
+  .badge.alt{ background:transparent; color:var(--orange); box-shadow:0 0 0 1.5px var(--orange) inset; }
+  .badge.base{ background:transparent; color:#fff; box-shadow:0 0 0 1.5px #8e8e93 inset; }
+  .badge.dest{ background:#fff; color:#000; }
+  .badge.cat-vfr{ background:var(--green); color:#04150a; }
+  .badge.cat-mvfr{ background:var(--blue); color:#fff; }
+  .badge.cat-ifr{ background:var(--red); color:#fff; }
+  .badge.cat-lifr{ background:var(--magenta); color:#fff; }
+  .badge.taf{ background:#3a3a3c; color:#d1d1d6; font-weight:700; }
+  .badge.notaf{ background:transparent; color:var(--faint); box-shadow:0 0 0 1px var(--line) inset; }
+
+  .detail{ display:none; padding:2px 13px 13px; }
+  .station.open .detail{ display:block; }
+  .detail .lbl{ color:var(--cyan); font-weight:700; font-size:.8rem; letter-spacing:.06em; margin:10px 0 3px; }
+  .detail .lbl:first-child{ margin-top:4px; }
+  .raw{
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    font-size:.86rem; line-height:1.55; word-break:break-word; color:#e8e8ea;
+    background:#0c0c0d; border:1px solid var(--line); border-radius:9px; padding:9px 11px;
+  }
+  .detail .meta{ color:var(--dim); font-size:.82rem; margin-top:5px; line-height:1.5; }
+  .detail a{ color:var(--cyan); }
+  .nodata{ color:var(--dim); font-size:.9rem; padding:2px 0; }
+
+  .help{ margin-top:22px; background:var(--panel); border-radius:14px; padding:13px 15px; font-size:.88rem; line-height:1.6; color:var(--dim); }
+  .help b{ color:var(--text); }
+  .help ol{ margin:6px 0 2px; padding-left:20px; }
+  .foot{ color:var(--faint); font-size:.76rem; margin-top:14px; line-height:1.55; }
+  .spin{ display:inline-block; animation:sp 1s linear infinite; }
+  @keyframes sp{ to{ transform:rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce){ .spin{ animation:none; } }
+</style>
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.svg"><link rel="icon" href="icon.svg"></head>
+<body>
+<div class="wrap">
+  <div class="route">
+    <h1 id="routeTitle">SIN <span class="arrow">→</span> SGN</h1>
+    <span class="sub" id="routeSub">Singapore Changi → Ho Chi Minh City · return leg included</span>
+  </div>
+
+  <div class="status">
+    <span class="dot" id="netDot" aria-hidden="true"></span>
+    <span id="statusText">Loading…</span>
+    <span class="spacer"></span>
+    <button class="btn" id="installBtn" hidden>Install app</button>
+    <button class="btn primary" id="refreshBtn">↻ Update</button>
+  </div>
+
+  <div class="offline-banner" id="offlineBanner"></div>
+
+  <div class="picker-label">Destination</div>
+  <div class="chips" id="chips" role="group" aria-label="Choose destination"></div>
+
+  <main id="sections"></main>
+
+  <div class="help">
+    <b>Install &amp; offline use</b>
+    <ol>
+      <li>On the ground, pick your destination and tap <b>Update</b> — weather is saved on this device.</li>
+      <li>iPhone/iPad: Safari <b>Share → Add to Home Screen</b>. Android: browser menu → <b>Install app</b> (or tap Install app above if shown).</li>
+      <li>In flight, open it from the Home Screen — it loads the last saved weather with its save time, no connection needed.</li>
+    </ol>
+  </div>
+
+  <p class="foot">METAR/TAF: MET Norway (api.met.no); where it has no METAR (e.g. VVTS, VVDN) the METAR falls back to VATSIM and is labelled “via VATSIM”. WIDD Batam TAF is not carried there — check BMKG. Flight category from ceiling &amp; visibility. Always cross-check against the OFP and official briefing before flight.</p>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ---------- data ---------- */
+  var NAMES = {
+    WSSS:"Singapore, Changi", WSAP:"Singapore, Paya Lebar", WIDD:"Batam, Hang Nadim",
+    WMKJ:"Johor Bahru, Senai", WMKK:"Kuala Lumpur Intl", WMKC:"Kota Bharu",
+    WMKD:"Kuantan", WMKP:"Penang Intl", WMKL:"Langkawi Intl",
+    VVTS:"Ho Chi Minh City", VVCR:"Cam Ranh", VVPQ:"Phu Quoc", VVDN:"Da Nang",
+    VTBS:"Bangkok, Suvarnabhumi", VTBD:"Bangkok, Don Mueang", VTBU:"U-Tapao / Pattaya",
+    VTSM:"Ko Samui", VTSS:"Hat Yai", VTSG:"Krabi", VTSP:"Phuket",
+    VHHH:"Hong Kong Intl", VMMC:"Macau Intl", ZGSZ:"Shenzhen Bao'an", ZGGG:"Guangzhou Baiyun",
+    WADD:"Bali, Denpasar", WADL:"Lombok Intl", WARR:"Surabaya, Juanda", WAHS:"Semarang",
+    WIII:"Jakarta, Soekarno-Hatta", WIIH:"Jakarta, Halim", WIPP:"Palembang"
+  };
+  var BASE = "WSSS";
+  var BASE_ALT = ["WSAP","WIDD","WMKJ","WMKK"];
+  var ROUTES = [
+    { dest:"VVTS", iata:"SGN", city:"Ho Chi Minh City", enr:["WMKC","WMKD"], alt:["VVCR","VVPQ","VVDN"] },
+    { dest:"VTBS", iata:"BKK", city:"Bangkok",         enr:["WMKP","VTSS","VTSG"], alt:["VTBD","VTBU","VTSM"] },
+    { dest:"WADD", iata:"DPS", city:"Bali",            enr:["WARR"], alt:["WADL","WARR"] },
+    { dest:"VHHH", iata:"HKG", city:"Hong Kong",       enr:["VVTS","VVDN"], alt:["VMMC","ZGSZ","ZGGG"] },
+    { dest:"WMKP", iata:"PEN", city:"Penang",          enr:["WMKK"], alt:["WMKL","WMKC","WMKK"] },
+    { dest:"VTSP", iata:"HKT", city:"Phuket",          enr:["WMKP","VTSG"], alt:["VTSM","VTSS","VTSG"] },
+    { dest:"VMMC", iata:"MFM", city:"Macau",           enr:["VVTS","VVDN"], alt:["VHHH","ZGSZ","ZGGG"] },
+    { dest:"WARR", iata:"SUB", city:"Surabaya",        enr:["WIII"], alt:["WADD","WAHS","WIII"] },
+    { dest:"WIII", iata:"CGK", city:"Jakarta",         enr:["WIDD","WIPP"], alt:["WIIH","WIPP","WIDD"] },
+    { dest:"WMKK", iata:"KUL", city:"Kuala Lumpur",    enr:["WMKJ"], alt:["WMKJ","WMKP"] }
+  ];
+
+  /* ---------- state ---------- */
+  var route = ROUTES[0];
+  try {
+    var lastDest = localStorage.getItem("aerowx:lastDest");
+    for (var i=0;i<ROUTES.length;i++) if (ROUTES[i].dest===lastDest) route = ROUTES[i];
+  } catch(e){}
+  var data = {};          // icao -> {metar, taf}
+  var savedAt = null;     // ms epoch of cache/fetched data shown
+  var openSet = {};       // "section:icao" -> true
+  var fetching = false;
+  var deferredInstall = null;
+
+  var $ = function(id){ return document.getElementById(id); };
+
+  /* ---------- helpers ---------- */
+  function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
+  function pad(n){ return (n<10?"0":"")+n; }
+  function fmtSGT(ms){
+    try { return new Intl.DateTimeFormat("en-SG",{timeZone:"Asia/Singapore",hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date(ms)) + " SGT"; }
+    catch(e){ var d=new Date(ms); return pad(d.getHours())+":"+pad(d.getMinutes()); }
+  }
+  function fmtUTC(ms){ var d=new Date(ms); return pad(d.getUTCHours())+":"+pad(d.getUTCMinutes())+"Z"; }
+  function fmtDay(ms){
+    try { return new Intl.DateTimeFormat("en-SG",{timeZone:"Asia/Singapore",weekday:"short",day:"numeric",month:"short"}).format(new Date(ms)); }
+    catch(e){ return ""; }
+  }
+  function ageText(min){
+    if (min==null) return "";
+    if (min<1) return "now";
+    if (min<90) return Math.round(min)+" min";
+    var h=Math.floor(min/60), m=Math.round(min%60);
+    return h+"h"+(m?(" "+pad(m)+"m"):"");
+  }
+
+  /* ---------- METAR parsing ---------- */
+  var WX = { RA:"rain", DZ:"drizzle", SN:"snow", TS:"thunderstorm", SH:"showers",
+    BR:"mist", FG:"fog", HZ:"haze", FU:"smoke", DU:"dust", SA:"sand", GR:"hail",
+    GS:"small hail", PL:"ice pellets", IC:"ice crystals", SQ:"squalls", FC:"funnel cloud",
+    PO:"dust whirls", SS:"sandstorm", DS:"duststorm", VA:"volcanic ash", UP:"unknown precip" };
+  var CLOUD = { FEW:"few clouds", SCT:"scattered clouds", BKN:"broken clouds", OVC:"overcast", VV:"vertical visibility" };
+
+  function parseMetar(raw){
+    if (!raw) return null;
+    var t = raw.replace(/^METAR\s+/,"").replace(/^SPECI\s+/,"").split(/\s+/);
+    var p = { raw:raw, cavok:false, clouds:[], wx:[], ceiling:null, visM:null };
+    for (var i=0;i<t.length;i++){
+      var tok = t[i], m;
+      if (i===0 && /^[A-Z]{4}$/.test(tok)) { p.icao=tok; continue; }
+      if ((m=tok.match(/^(\d{2})(\d{2})(\d{2})Z$/))) { p.day=+m[1]; p.hh=+m[2]; p.mm=+m[3]; continue; }
+      if ((m=tok.match(/^(VRB|\d{3})(\d{2,3})(?:G(\d{2,3}))?KT$/))) {
+        p.windDir = m[1]==="VRB" ? null : +m[1]; p.windKt=+m[2]; p.gust=m[3]?+m[3]:null; continue;
+      }
+      if (/^\d{3}V\d{3}$/.test(tok)) { p.windVar=tok; continue; }
+      if (tok==="CAVOK") { p.cavok=true; p.visM=10000; continue; }
+      if ((m=tok.match(/^(\d{4})(?:NDV|[NSEW]{1,2})?$/)) && p.visM==null && !/^\d{4}\//.test(tok)) {
+        // 4-digit group before temp is visibility (9999 = 10km+); guard vs time already handled
+        if (p.temp==null) { p.visM = +m[1]; continue; }
+      }
+      if ((m=tok.match(/^(\d+)SM$/))) { p.visM = Math.round(+m[1]*1609); continue; }
+      if (/^R\d{2}[LRC]?\//.test(tok)) continue; // RVR
+      if ((m=tok.match(/^(FEW|SCT|BKN|OVC|VV)(\d{3})(CB|TCU)?$/))) {
+        var ft = +m[2]*100;
+        p.clouds.push({ amt:m[1], ft:ft, type:m[3]||null });
+        if ((m[1]==="BKN"||m[1]==="OVC"||m[1]==="VV") && (p.ceiling==null||ft<p.ceiling)) p.ceiling=ft;
+        continue;
+      }
+      if (/^(NSC|SKC|CLR|NCD)$/.test(tok)) { p.noCloud=tok; continue; }
+      if ((m=tok.match(/^(M?\d{2})\/(M?\d{2})$/))) {
+        p.temp = parseInt(m[1].replace("M","-"),10);
+        p.dew  = parseInt(m[2].replace("M","-"),10);
+        continue;
+      }
+      if ((m=tok.match(/^Q(\d{4})$/))) { p.qnh=+m[1]; continue; }
+      if ((m=tok.match(/^A(\d{4})$/))) { p.qnh=Math.round(+m[1]/100*33.8639); continue; }
+      if (/^[+-]?(VC)?(MI|BC|PR|DR|BL|SH|TS|FZ)?(DZ|RA|SN|SG|IC|PL|GR|GS|UP|BR|FG|FU|VA|DU|SA|HZ|PO|SQ|FC|SS|DS)+$/.test(tok) && tok.length>=2) {
+        p.wx.push(tok); continue;
+      }
+      if (tok==="NOSIG") { p.nosig=true; continue; }
+    }
+    // observation time -> epoch (approx across month boundary)
+    if (p.day!=null){
+      var now=new Date(), d=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),p.day,p.hh,p.mm));
+      if (d.getTime() > now.getTime()+12*3600e3) d.setUTCMonth(d.getUTCMonth()-1);
+      if (d.getTime() < now.getTime()-25*24*3600e3) d.setUTCMonth(d.getUTCMonth()+1);
+      p.obsMs=d.getTime();
+    }
+    // flight category
+    var visSM = p.visM==null ? null : p.visM/1609.34;
+    var ceil = p.ceiling;
+    if (p.cavok) p.cat="VFR";
+    else if ((ceil!=null&&ceil<500)||(visSM!=null&&visSM<1)) p.cat="LIFR";
+    else if ((ceil!=null&&ceil<1000)||(visSM!=null&&visSM<3)) p.cat="IFR";
+    else if ((ceil!=null&&ceil<=3000)||(visSM!=null&&visSM<=5)) p.cat="MVFR";
+    else p.cat="VFR";
+    // humidity (Magnus)
+    if (p.temp!=null && p.dew!=null){
+      var a=17.625,b=243.04;
+      p.rh=Math.round(100*Math.exp((a*p.dew)/(b+p.dew)-(a*p.temp)/(b+p.temp)));
+    }
+    return p;
+  }
+
+  function wxText(code){
+    var s=code, inten="";
+    if (s[0]==="+"){ inten="heavy "; s=s.slice(1); }
+    else if (s[0]==="-"){ inten="light "; s=s.slice(1); }
+    if (s.indexOf("VC")===0){ s=s.slice(2); }
+    var parts=[];
+    while (s.length>=2){ var c=s.slice(0,2); if (WX[c]) parts.push(WX[c]); s=s.slice(2); }
+    // tidy common combos
+    var txt=parts.join(" ").replace("thunderstorm rain","thunderstorm with rain")
+      .replace("showers rain","rain showers").replace("thunderstorm showers","thunderstorm showers");
+    return inten+txt;
+  }
+  function visText(p){
+    if (p.cavok) return "Ceiling and Visibility OK";
+    if (p.visM==null) return "visibility —";
+    if (p.visM>=9999) return "10 km or more";
+    if (p.visM>=1000) return (Math.round(p.visM/100)/10).toString().replace(/\.0$/,"")+" km";
+    return p.visM+" m";
+  }
+  function cloudText(p){
+    if (p.cavok) return "";
+    if (!p.clouds.length) return p.noCloud ? "no significant cloud" : "";
+    // lowest layer, plus any CB/TCU layer
+    var c=p.clouds.slice().sort(function(x,y){return x.ft-y.ft;})[0];
+    var txt=CLOUD[c.amt]+" at "+c.ft+" ft"+(c.type==="CB"?" (cumulonimbus)":c.type==="TCU"?" (towering cumulus)":"");
+    for (var i=0;i<p.clouds.length;i++){
+      var k=p.clouds[i];
+      if ((k.type==="CB"||k.type==="TCU") && k!==c)
+        txt+=" · "+CLOUD[k.amt]+" "+k.ft+" ft "+(k.type==="CB"?"CB":"TCU");
+    }
+    return txt;
+  }
+  function windText(p){
+    if (p.windKt==null) return "wind —";
+    if (p.windKt===0) return "calm";
+    var dir = p.windDir==null ? "var" : pad3(p.windDir)+"°";
+    return dir+" "+p.windKt+(p.gust?(" gust "+p.gust):"");
+  }
+  function pad3(n){ return ("00"+n).slice(-3); }
+
+  /* ---------- layout / sections ---------- */
+  function sectionsFor(r){
+    function clean(list){ return list.filter(function(x){ return x!==r.dest && x!==BASE; }); }
+    return [
+      { key:"main", title:"Base & destination", items:[
+        { icao:BASE, badge:"BASE", cls:"base" },
+        { icao:r.dest, badge:"DEST", cls:"dest" } ] },
+      { key:"enr", title:"Enroute alternates", items:clean(r.enr).map(function(x){return{icao:x,badge:"ENR",cls:"enr"};}) },
+      { key:"alt", title:"Destination alternates", items:clean(r.alt).map(function(x){return{icao:x,badge:"ALT",cls:"alt"};}) },
+      { key:"basealt", title:"Base alternates — return leg", items:clean(BASE_ALT).map(function(x){return{icao:x,badge:"ALT",cls:"alt"};}) }
+    ].filter(function(s){ return s.items.length; });
+  }
+  function allStations(r){
+    var seen={}, out=[];
+    sectionsFor(r).forEach(function(s){ s.items.forEach(function(it){
+      if (!seen[it.icao]){ seen[it.icao]=1; out.push(it.icao); } }); });
+    return out;
+  }
+
+  /* ---------- render ---------- */
+  function rowHtml(sec, it){
+    var d = data[it.icao] || {};
+    var p = parseMetar(d.metar);
+    var key = sec.key+":"+it.icao;
+    var open = !!openSet[key];
+    var h = '<div class="station'+(open?" open":"")+'">';
+    h += '<button class="row" data-key="'+key+'" aria-expanded="'+open+'">';
+    h += '<span class="r1"><span class="badge '+it.cls+'">'+it.badge+'</span>'
+       + '<span class="name">'+esc(NAMES[it.icao]||it.icao)+'</span>'
+       + '<span class="icao">'+it.icao+'</span></span>';
+    if (!p){
+      h += '<span class="r2"><span class="left"><span class="nodata">'
+         + (fetching ? "Loading…" : "No data yet — tap Update on the ground")
+         + '</span></span></span>';
+    } else {
+      var ageMin = p.obsMs!=null ? (Date.now()-p.obsMs)/60000 : null;
+      var ageCls = ageMin==null?"":(ageMin<=40?"fresh":(ageMin<=60?"mid":"old"));
+      var arrow = "";
+      if (p.windDir!=null && p.windKt>0)
+        arrow = '<span class="wind-arrow" style="transform:rotate('+((p.windDir+180)%360)+'deg)">▲</span>';
+      var wx = p.wx.map(wxText).filter(Boolean).join(", ");
+      var cloud = cloudText(p);
+      h += '<span class="r2"><span class="left">'
+         + '<span class="wind">'+arrow+esc(windText(p))+(p.windKt>0?'<span class="kt">kt</span>':"")+'</span>'
+         + (wx?'<span class="wx" style="display:block">'+esc(wx)+'</span>':"")
+         + '<span class="vis" style="display:block">'+esc(visText(p))+'</span>'
+         + (cloud?'<span class="cloud" style="display:block">'+esc(cloud)+'</span>':"")
+         + '</span><span class="right">'
+         + '<span class="temp">'+(p.temp!=null?p.temp+"°C":"—")
+         +   '<span class="badge cat-'+p.cat.toLowerCase()+'">'+p.cat+'</span></span>'
+         + '<span class="dew">'+(p.dew!=null?p.dew+"°C":"")+(p.rh!=null?" "+p.rh+"%":"")
+         +   (d.taf?'<span class="badge taf">TAF</span>':'<span class="badge notaf">NO TAF</span>')+'</span>'
+         + '<span class="qnh" style="display:block">'+(p.qnh!=null?p.qnh+" hPa":"")+'</span>'
+         + (ageMin!=null?'<span class="age '+ageCls+'" style="display:block">'+ageText(ageMin)+'</span>':"")
+         + '</span></span>';
+    }
+    h += '</button>';
+
+    // detail
+    h += '<div class="detail">';
+    if (d.metar){
+      h += '<div class="lbl">METAR'+(d.metarSrc==="VATSIM"?' · via VATSIM':'')+'</div><div class="raw">'+esc(d.metar)+'</div>';
+      if (p && p.obsMs!=null)
+        h += '<div class="meta">Observed '+fmtDay(p.obsMs)+' '+fmtSGT(p.obsMs)+' ('+fmtUTC(p.obsMs)+') · '
+           + ageText((Date.now()-p.obsMs)/60000)+' ago'
+           + (p.ceiling!=null?' · ceiling '+p.ceiling+' ft':' · no ceiling')
+           + (p.windVar?' · wind varying '+esc(p.windVar.replace("V","–"))+'°':'')
+           + (d.metarSrc==="VATSIM"?' · source VATSIM (no METAR on MET Norway)':'')
+           + '</div>';
+    } else {
+      h += '<div class="lbl">METAR</div><div class="meta">Not available.</div>';
+    }
+    if (d.taf){
+      h += '<div class="lbl">TAF</div><div class="raw">'+esc(d.taf)+'</div>';
+    } else if (it.icao==="WIDD"){
+      h += '<div class="lbl">TAF</div><div class="meta">No WIDD TAF on MET Norway — TAF via BMKG: '
+         + '<a href="https://web-aviation.bmkg.go.id" target="_blank" rel="noopener">web-aviation.bmkg.go.id</a></div>';
+    } else {
+      h += '<div class="lbl">TAF</div><div class="meta">No TAF available from MET Norway for '+it.icao+'.</div>';
+    }
+    h += '</div></div>';
+    return h;
+  }
+
+  function render(){
+    $("routeTitle").innerHTML = "SIN <span class=\"arrow\">→</span> "+route.iata;
+    $("routeSub").textContent = "Singapore Changi → "+route.city+" · return leg included";
+    var chips="";
+    ROUTES.forEach(function(r){
+      chips += '<button class="chip" data-dest="'+r.dest+'" aria-pressed="'+(r===route)+'">'
+             + r.iata+'<small>'+esc(r.city)+'</small></button>';
+    });
+    $("chips").innerHTML = chips;
+
+    var h="";
+    sectionsFor(route).forEach(function(sec){
+      h += '<h2 class="section">'+esc(sec.title)+'</h2><div class="list">'
+         + sec.items.map(function(it){ return rowHtml(sec,it); }).join("") + '</div>';
+    });
+    $("sections").innerHTML = h;
+    updateStatus();
+  }
+
+  function updateStatus(){
+    var online = navigator.onLine;
+    var dot=$("netDot"), txt=$("statusText"), banner=$("offlineBanner");
+    dot.className = "dot"+(fetching?" busy":(online?"":" off"));
+    if (fetching){
+      txt.innerHTML = '<span class="spin">↻</span> Updating weather…';
+    } else if (savedAt){
+      txt.innerHTML = (online?"Updated ":"Saved ")
+        + fmtDay(savedAt)+" "+fmtSGT(savedAt)+" ("+fmtUTC(savedAt)+")"
+        + ' · <span class="saved">saved for offline ✓</span>';
+    } else {
+      txt.textContent = online ? "No weather saved yet — tap Update" : "Offline, nothing saved yet";
+    }
+    if (!online){
+      banner.className="offline-banner show";
+      banner.innerHTML = "<b>Offline.</b> "
+        + (savedAt
+            ? "Showing weather saved "+fmtDay(savedAt)+" "+fmtSGT(savedAt)+" ("+fmtUTC(savedAt)+") — "
+              + ageText((Date.now()-savedAt)/60000)+" old. Ages under each station keep counting."
+            : "No saved weather for "+route.iata+" yet. Connect once on the ground and tap Update.");
+    } else {
+      banner.className="offline-banner"; banner.innerHTML="";
+    }
+    $("refreshBtn").disabled = fetching;
+    $("refreshBtn").textContent = fetching ? "Updating…" : "↻ Update";
+  }
+
+  /* ---------- cache ---------- */
+  function cacheKey(dest){ return "aerowx:v1:"+dest; }
+  function loadCache(){
+    data={}; savedAt=null;
+    try {
+      var raw=localStorage.getItem(cacheKey(route.dest));
+      if (raw){ var c=JSON.parse(raw); data=c.stations||{}; savedAt=c.savedAt||null; }
+    } catch(e){}
+  }
+  function saveCache(){
+    try {
+      localStorage.setItem(cacheKey(route.dest),
+        JSON.stringify({ savedAt:savedAt, stations:data }));
+      localStorage.setItem("aerowx:lastDest", route.dest);
+    } catch(e){}
+  }
+
+  /* ---------- fetch (MET Norway) ---------- */
+  function latestReport(text){
+    if (!text) return null;
+    var lines=text.split(/\r?\n/), reports=[], cur=null;
+    for (var i=0;i<lines.length;i++){
+      var line=lines[i].trim();
+      if (!line) continue;
+      if (/^(TAF\s+)?[A-Z]{4}\s+\d{6}Z/.test(line) || /^TAF\s/.test(line)){
+        if (cur) reports.push(cur);
+        cur=line;
+      } else if (cur){ cur+=" "+line; }
+      else cur=line;
+    }
+    if (cur) reports.push(cur);
+    if (!reports.length) return null;
+    var last=reports[reports.length-1].replace(/=\s*$/,"").replace(/\s+/g," ").trim();
+    return last || null;
+  }
+  function fetchText(url){
+    var ctrl = ("AbortController" in window) ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 12000) : null;
+    return fetch(url, ctrl?{signal:ctrl.signal,cache:"no-store"}:{cache:"no-store"})
+      .then(function(res){
+        if (timer) clearTimeout(timer);
+        if (!res.ok) throw new Error("HTTP "+res.status);
+        return res.text();
+      })
+      .catch(function(e){ if (timer) clearTimeout(timer); throw e; });
+  }
+  function fetchMetar(icao){
+    // Primary: MET Norway. It returns an empty body for some stations
+    // (verified VVTS, VVDN), so fall back to VATSIM's plain-text METAR.
+    var base="https://api.met.no/weatherapi/tafmetar/1.0/";
+    return fetchText(base+"metar.txt?icao="+icao).then(latestReport)
+      .catch(function(){ return null; })
+      .then(function(metar){
+        if (metar) return { text:metar, src:"MET Norway" };
+        return fetchText("https://metar.vatsim.net/"+icao)
+          .then(function(text){
+            var line=(text||"").trim().split(/\r?\n/)[0].trim().replace(/=\s*$/,"");
+            var m=line.match(new RegExp("^(?:METAR\\s+)?"+icao+"\\s+\\d{6}Z\\b.*$"));
+            if (!m) return null;
+            return { text:"METAR "+line.replace(/^METAR\s+/,""), src:"VATSIM" };
+          })
+          .catch(function(){ return null; });
+      });
+  }
+  function fetchStation(icao){
+    var base="https://api.met.no/weatherapi/tafmetar/1.0/";
+    return Promise.all([
+      fetchMetar(icao),
+      fetchText(base+"taf.txt?icao="+icao).then(latestReport).catch(function(){return null;})
+    ]).then(function(r){
+      var prev=data[icao]||{};
+      var got=false;
+      if (r[0]){ prev.metar=r[0].text; prev.metarSrc=r[0].src; got=true; }
+      if (r[1]){ prev.taf=r[1]; got=true; }
+      if (got) data[icao]=prev;
+      return got;
+    });
+  }
+  function refresh(){
+    if (fetching) return;
+    if (!navigator.onLine){ updateStatus(); render(); return; }
+    fetching=true; updateStatus();
+    var stations=allStations(route), idx=0, any=false;
+    function worker(){
+      if (idx>=stations.length) return Promise.resolve();
+      var icao=stations[idx++];
+      return fetchStation(icao).then(function(got){
+        if (got) any=true;
+        render();               // progressive: rows fill in as they arrive
+        return worker();
+      });
+    }
+    var pool=[]; for (var i=0;i<Math.min(4,stations.length);i++) pool.push(worker());
+    Promise.all(pool).then(function(){
+      fetching=false;
+      if (any){ savedAt=Date.now(); saveCache(); }
+      render();
+    }).catch(function(){ fetching=false; render(); });
+  }
+
+  /* ---------- events ---------- */
+  $("chips").addEventListener("click", function(e){
+    var b=e.target.closest("[data-dest]"); if (!b) return;
+    for (var i=0;i<ROUTES.length;i++) if (ROUTES[i].dest===b.getAttribute("data-dest")) route=ROUTES[i];
+    openSet={};
+    loadCache();          // cached first, instantly — works offline
+    render();
+    try{ localStorage.setItem("aerowx:lastDest", route.dest); }catch(err){}
+    if (navigator.onLine) refresh();
+  });
+  $("sections").addEventListener("click", function(e){
+    if (e.target.closest("a")) return;
+    var b=e.target.closest(".row"); if (!b) return;
+    var key=b.getAttribute("data-key");
+    openSet[key]=!openSet[key];
+    var st=b.parentElement;
+    st.classList.toggle("open", !!openSet[key]);
+    b.setAttribute("aria-expanded", !!openSet[key]);
+  });
+  $("refreshBtn").addEventListener("click", refresh);
+  window.addEventListener("online", function(){ updateStatus(); refresh(); });
+  window.addEventListener("offline", function(){ updateStatus(); });
+  document.addEventListener("visibilitychange", function(){
+    if (!document.hidden){ render(); }   // refresh ages on return to app
+  });
+  setInterval(function(){ if (!document.hidden && !fetching) render(); }, 60000);
+
+  /* ---------- PWA: install prompt, manifest, service worker ---------- */
+  window.addEventListener("beforeinstallprompt", function(e){
+    e.preventDefault(); deferredInstall=e; $("installBtn").hidden=false;
+  });
+  $("installBtn").addEventListener("click", function(){
+    if (!deferredInstall) return;
+    deferredInstall["prompt"]();
+    deferredInstall.userChoice.then(function(){ deferredInstall=null; $("installBtn").hidden=true; });
+  });
+  (function setupPwa(){
+    // Inline manifest so the single file is installable where supported;
+    // the exported package ships manifest.webmanifest + sw.js alongside.
+    try {
+      var icon="data:image/svg+xml,"+encodeURIComponent(
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'>"
+        +"<rect width='512' height='512' rx='110' fill='#000'/>"
+        +"<text x='256' y='345' font-size='260' text-anchor='middle' fill='#ff7a00' font-family='sans-serif' font-weight='bold'>Z</text></svg>");
+      var manifest={
+        name:"ZEPHYR", short_name:"ZEPHYR",
+        description:"METAR/TAF for base, destination, enroute and alternate airports — works offline in flight.",
+        start_url:".", scope:".", display:"standalone",
+        background_color:"#000000", theme_color:"#000000",
+        icons:[{src:icon,sizes:"512x512",type:"image/svg+xml",purpose:"any"}]
+      };
+      var link=document.createElement("link");
+      link.rel="manifest";
+      link.href=URL.createObjectURL(new Blob([JSON.stringify(manifest)],{type:"application/manifest+json"}));
+      document.head.appendChild(link);
+    } catch(e){}
+    // Service worker ships with the exported PWA package (sw.js caches the
+    // shell + last weather). Registration quietly no-ops where absent.
+    if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)){
+      navigator.serviceWorker.register("sw.js").catch(function(){});
+    }
+  })();
+
+  /* ---------- boot: cached first, then update ---------- */
+  loadCache();
+  render();
+  if (navigator.onLine) refresh();
+})();
+</script>
+</body>
+</html>
