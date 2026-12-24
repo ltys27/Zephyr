@@ -35,7 +35,18 @@
   .route{ display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; }
   .route h1{ font-size:1.55rem; margin:0; letter-spacing:.01em; }
   .route .arrow{ color:var(--orange); font-weight:700; }
-  .route .sub{ color:var(--dim); font-size:.85rem; }
+  .route .sub{ color:var(--dim); font-size:.85rem; flex-basis:100%; }
+  .icon-btn{ width:40px; height:40px; border-radius:50%; background:var(--panel2); border:1px solid var(--line);
+    display:flex; align-items:center; justify-content:center; padding:0; color:var(--text); align-self:center; }
+  .icon-btn:active{ background:#2c2c2f; }
+  .sheet{ position:fixed; inset:0; z-index:20; background:var(--bg); overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; }
+  .sheet[hidden]{ display:none; }
+  .sheet-in{ max-width:760px; margin:0 auto;
+    padding:calc(14px + env(safe-area-inset-top,0px)) calc(14px + env(safe-area-inset-right,0px)) calc(28px + env(safe-area-inset-bottom,0px)) calc(14px + env(safe-area-inset-left,0px)); }
+  .sheet-head{ display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; }
+  .sheet-head h2{ font-size:1.35rem; margin:0; }
+  .sheet .display-opts{ flex-direction:column; gap:14px; margin:0 0 18px; }
+  .sheet .opt-group{ flex-direction:column; align-items:flex-start; gap:7px; }
   .status{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:8px 0 12px; font-size:.82rem; color:var(--dim); }
   .dot{ width:8px; height:8px; border-radius:50%; background:var(--green); flex:none; }
   .dot.off{ background:var(--red); }
@@ -178,6 +189,11 @@
 <div class="wrap">
   <div class="route">
     <h1 id="routeTitle">SIN <span class="arrow">→</span> SGN</h1>
+    <span class="spacer"></span>
+    <button type="button" class="icon-btn" id="settingsBtn" aria-label="Settings" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg>
+    </button>
     <span class="sub" id="routeSub">Singapore Changi → Ho Chi Minh City · return leg included</span>
   </div>
 
@@ -194,6 +210,11 @@
   <label class="picker-label" for="destSelect">Destination</label>
   <select class="dest-select" id="destSelect" aria-label="Choose destination"></select>
 
+  <main id="sections"></main>
+
+  <div class="sheet" id="settings" hidden role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+   <div class="sheet-in">
+    <div class="sheet-head"><h2 id="settingsTitle">Settings</h2><button type="button" class="btn primary" id="settingsDone">Done</button></div>
   <div class="display-opts">
     <div class="opt-group"><span class="opt-label">Format</span>
       <div class="seg" id="formatSeg" role="group" aria-label="Weather format">
@@ -205,10 +226,10 @@
         <button type="button" data-show="both">METAR + TAF</button><button type="button" data-show="metar">METAR only</button>
       </div>
     </div>
-    <div class="opt-group"><button type="button" class="btn" id="hlBtn" aria-expanded="false" aria-controls="hlPanel">Highlight</button></div>
   </div>
 
-  <div class="hl-panel" id="hlPanel" hidden>
+  <div class="picker-label">Highlight keywords</div>
+  <div class="hl-panel" id="hlPanel">
     <div class="hl-row">
       <div class="grow"><b>NATO MIL colours</b>
         <div class="hl-sub"><span id="hlLegend"></span> on visibility (metres) and cloud (SCT/BKN/OVC) in raw METAR and TAF.</div>
@@ -230,8 +251,8 @@
       </div>
     </div>
   </div>
-
-  <main id="sections"></main>
+   </div>
+  </div>
 
   <div class="help">
     <b>Install &amp; offline use</b>
@@ -1138,10 +1159,14 @@
     var b=e.target.closest("button[data-show]"); if (!b) return;
     display.show=b.getAttribute("data-show"); saveDisplay(); render();
   });
-  $("hlBtn").addEventListener("click", function(){
-    var p=$("hlPanel"); p.hidden=!p.hidden;
-    this.setAttribute("aria-expanded", !p.hidden);
-  });
+  function setSettings(open){
+    $("settings").hidden=!open;
+    document.body.style.overflow = open ? "hidden" : "";
+    if (open) $("settingsDone").focus(); else $("settingsBtn").focus();
+  }
+  $("settingsBtn").addEventListener("click", function(){ setSettings(true); });
+  $("settingsDone").addEventListener("click", function(){ setSettings(false); });
+  document.addEventListener("keydown", function(e){ if (e.key==="Escape" && !$("settings").hidden) setSettings(false); });
   $("hlNato").addEventListener("click", function(){ hl.nato=!hl.nato; saveHl(); renderHl(); render(); });
   $("hlColors").addEventListener("click", function(e){
     var b=e.target.closest("button[data-color]"); if (!b) return;
