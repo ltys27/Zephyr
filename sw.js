@@ -1,6 +1,6 @@
 // ZEPHYR service worker: cache-first app shell, network-only weather.
 // Last weather data itself is cached by the page in localStorage per destination.
-const CACHE = "zephyr-v7";
+const CACHE = "zephyr-v8";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg"];
 
 self.addEventListener("install", (e) => {
@@ -18,7 +18,8 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   // Weather API: network only; page falls back to localStorage when offline.
-  if (url.hostname === "api.met.no") return;
+  // Weather/proxy APIs: network only, never the shell cache.
+  if (url.origin !== self.location.origin) return;
   if (e.request.method !== "GET") return;
   e.respondWith(
     caches.match(e.request, { ignoreSearch: true }).then((hit) => {

@@ -129,6 +129,16 @@
   .detail .meta{ color:var(--dim); font-size:.82rem; margin-top:5px; line-height:1.5; }
   .detail a{ color:var(--cyan); }
   .nodata{ color:var(--dim); font-size:.9rem; padding:2px 0; }
+  /* Raw list (AeroWeather-style): name left, ICAO/badges/age right, raw inline */
+  .rawrow{ cursor:default; }
+  .rawrow .name{ font-size:1.08rem; font-weight:700; }
+  .rawrow .icao{ font-size:1.05rem; font-weight:700; }
+  .rawwrap{ display:flex; align-items:flex-start; gap:12px; margin-top:5px; }
+  .rawmain{ flex:1; min-width:0; font-size:1.02rem; line-height:1.42; word-break:break-word; color:var(--text); }
+  .rawmain .rawtaf{ margin-top:9px; }
+  .rawside{ flex:none; width:58px; display:flex; flex-direction:column; align-items:flex-end; gap:5px; }
+  .rawside .badge{ font-size:.74rem; padding:3px 8px; border-radius:6px; }
+  .rawside .age{ font-size:.95rem; margin-top:2px; }
 
   .help{ margin-top:22px; background:var(--panel); border-radius:14px; padding:13px 15px; font-size:.88rem; line-height:1.6; color:var(--dim); }
   .help b{ color:var(--text); }
@@ -183,7 +193,7 @@
     </ol>
   </div>
 
-  <p class="foot">METAR/TAF: MET Norway (api.met.no) first; stations it misses (e.g. VVTS, VVDN, VVNB, WAHS, WIDD, VOTV, VOVZ) fall back to NOAA Aviation Weather Center, and Indonesian stations to BMKG, labelled by source. METAR falls back to VATSIM where needed. Flight category from ceiling &amp; visibility. Destination alternates: Combined Airport Briefing 02 Dec 2026 (A320). Enroute alternates curated — OFP/bug card prevails. Always cross-check against the OFP and official briefing before flight.</p>
+  <p class="foot">METAR/TAF: MET Norway (api.met.no) first; stations it misses (e.g. VVTS, VVDN, VVNB, WAHS, WIDD, VOTV, VOVZ) fall back to NOAA Aviation Weather Center, and Indonesian stations to BMKG, labelled by source. METAR falls back to NOAA AWC / VATSIM (newest report wins) where needed. Flight category from ceiling &amp; visibility. Destination alternates: Combined Airport Briefing 02 Dec 2026 (A320). Enroute alternates curated — OFP/bug card prevails. Always cross-check against the OFP and official briefing before flight.</p>
 </div>
 
 <script>
@@ -369,6 +379,7 @@
   var savedAt = null;     // ms epoch of cache/fetched data shown
   var openSet = {};       // "section:icao" -> true
   var fetching = false;
+  var lastRefreshAt = 0;
   var display = { format:"summary", show:"both" };
   try {
     var savedDisplay = JSON.parse(localStorage.getItem("aerowx:display")||"null");
@@ -638,6 +649,25 @@
     var key = sec.key+":"+it.icao;
     var open = !!openSet[key];
     var inline = display.format!=="summary";
+    if (display.format==="raw"){
+      var rh = '<div class="station inline"><div class="row rawrow">';
+      rh += '<span class="r1"><span class="badge '+it.cls+'">'+it.badge+'</span>'
+          + '<span class="name">'+esc(NAMES[it.icao]||it.icao)+'</span>'
+          + '<span class="icao">'+it.icao+'</span></span>';
+      var rAge = (p && p.obsMs!=null) ? (Date.now()-p.obsMs)/60000 : null;
+      var rAgeCls = rAge==null?"":(rAge<=40?"fresh":(rAge<=60?"mid":"old"));
+      rh += '<span class="rawwrap" style="display:flex"><span class="rawmain">'
+          + (d.metar ? esc(d.metar) : '<span class="nodata">'
+              + (fetching ? "Loading…" : "No data yet — tap Update on the ground") + '</span>')
+          + (display.show!=="metar" && d.taf ? '<span class="rawtaf" style="display:block">'+esc(d.taf)+'</span>' : "")
+          + (display.show!=="metar" && !d.taf && d.metar ? '<span class="rawtaf nodata" style="display:block">No TAF available.</span>' : "")
+          + '</span><span class="rawside">'
+          + (p ? '<span class="badge cat-'+p.cat.toLowerCase()+'">'+p.cat+'</span>' : "")
+          + (display.show==="metar" ? "" : (d.taf ? '<span class="badge taf">TAF</span>' : '<span class="badge notaf">NO TAF</span>'))
+          + (rAge!=null ? '<span class="age '+rAgeCls+'">'+ageText(rAge)+'</span>' : "")
+          + '</span></span>';
+      return rh + '</div></div>';
+    }
     var h = '<div class="station'+(open?" open":"")+(inline?" inline":"")+'">';
     h += '<button class="row" data-key="'+key+'" aria-expanded="'+open+'">';
     h += '<span class="r1"><span class="badge '+it.cls+'">'+it.badge+'</span>'
@@ -811,15 +841,53 @@
       })
       .catch(function(e){ if (timer) clearTimeout(timer); throw e; });
   }
+  function bust(url){ return url + (url.indexOf("?")>=0?"&":"?") + "_=" + Date.now(); }
+  function viaProxy(url){
+    // Cache-bust both the target and the proxy wrapper: AllOrigins/CDN can
+    // otherwise serve a stale report (VVTS 0700Z after 0730Z was issued).
+    return fetchText("https://api.allorigins.win/raw?url="+encodeURIComponent(bust(url))+"&_="+Date.now());
+  }
+  function extractMetar(text,icao){
+    if(!text) return null;
+    var t=text.replace(/<[^>]+>/g," ").replace(/&amp;/g,"&").replace(/\s+/g," ");
+    var re=new RegExp("(?:METAR|SPECI)\\s+"+icao+"\\s+\\d{6}Z[^=]*","i");
+    var m=t.match(re);
+    if(m) return m[0].trim();
+    re=new RegExp("\\b"+icao+"\\s+\\d{6}Z[^=]*","i");
+    m=t.match(re);
+    return m ? "METAR "+m[0].trim() : null;
+  }
+  function metarObsMs(text){ var p=parseMetar(text); return (p&&p.obsMs!=null)?p.obsMs:-1; }
+  function newestMetar(list){
+    var best=null;
+    list.forEach(function(r){
+      if(!r||!r.text) return;
+      if(!best || metarObsMs(r.text)>metarObsMs(best.text)) best=r;
+    });
+    return best;
+  }
   function fetchMetar(icao){
     // Primary: MET Norway. It returns an empty body for some stations
-    // (verified VVTS, VVDN), so fall back to VATSIM's plain-text METAR.
+    // (verified VVTS, VVDN) and can lag, so when it is missing or >45 min
+    // old, check NOAA AWC (via proxy, retry once, cache-busted) and VATSIM
+    // in parallel and keep the NEWEST report — never a stale first hit.
     var base="https://api.met.no/weatherapi/tafmetar/1.0/";
-    return fetchText(base+"metar.txt?icao="+icao).then(latestReport)
+    return fetchText(bust(base+"metar.txt?icao="+icao)).then(latestReport)
       .catch(function(){ return null; })
       .then(function(metar){
-        if (metar) return { text:metar, src:"MET Norway" };
-        return fetchText("https://metar.vatsim.net/"+icao)
+        var primary = metar ? { text:metar, src:"MET Norway" } : null;
+        var ageMin = primary ? (Date.now()-metarObsMs(metar))/60000 : null;
+        if (primary && ageMin!=null && ageMin<=45) return primary;
+        var awc="https://aviationweather.gov/api/data/metar?ids="+icao+"&format=raw";
+        var noaa = viaProxy(awc)
+          .catch(function(){
+            return fetchText("https://api.allorigins.win/get?url="+encodeURIComponent(bust(awc))+"&_="+Date.now())
+              .then(function(t){ try{ return JSON.parse(t).contents||""; }catch(e){ return t; } });
+          })
+          .catch(function(){ return viaProxy(awc); })
+          .then(function(t){ var x=extractMetar(t,icao); return x?{text:x,src:"NOAA AWC"}:null; })
+          .catch(function(){ return null; });
+        var vatsim = fetchText(bust("https://metar.vatsim.net/"+icao))
           .then(function(text){
             var line=(text||"").trim().split(/\r?\n/)[0].trim().replace(/=\s*$/,"");
             var m=line.match(new RegExp("^(?:METAR\\s+)?"+icao+"\\s+\\d{6}Z\\b.*$"));
@@ -827,6 +895,9 @@
             return { text:"METAR "+line.replace(/^METAR\s+/,""), src:"VATSIM" };
           })
           .catch(function(){ return null; });
+        return Promise.all([noaa,vatsim]).then(function(r){
+          return newestMetar([primary,r[0],r[1]]);
+        });
       });
   }
   function tafFresh(taf,icao){
@@ -845,12 +916,9 @@
     var r=latestReport(text);
     return (r && r.indexOf(icao)>=0) ? r : null;
   }
-  function viaProxy(url){
-    return fetchText("https://api.allorigins.win/raw?url="+encodeURIComponent(url));
-  }
   function fetchTaf(icao){
     var base="https://api.met.no/weatherapi/tafmetar/1.0/";
-    return fetchText(base+"taf.txt?icao="+icao).then(latestReport).catch(function(){return null;})
+    return fetchText(bust(base+"taf.txt?icao="+icao)).then(latestReport).catch(function(){return null;})
     .then(function(taf){
       if(tafFresh(taf,icao)) return {text:taf,src:"MET Norway"};
       // NOAA AWC has the stations MET Norway misses but no CORS — via proxy, retry once (flaky)
@@ -873,7 +941,9 @@
     return Promise.all([fetchMetar(icao),fetchTaf(icao)]).then(function(r){
       var prev=data[icao]||{};
       var got=false;
-      if (r[0]){ prev.metar=r[0].text; prev.metarSrc=r[0].src; got=true; }
+      if (r[0] && (!prev.metar || metarObsMs(r[0].text)>=metarObsMs(prev.metar))){
+        prev.metar=r[0].text; prev.metarSrc=r[0].src; got=true;
+      } else if (r[0]){ got=true; } // fetched older than cache: keep cache, still a successful refresh
       if (r[1]){ prev.taf=r[1].text; prev.tafSrc=r[1].src; got=true; }
       if (got) data[icao]=prev;
       return got;
@@ -882,7 +952,7 @@
   function refresh(){
     if (fetching) return;
     if (!navigator.onLine){ updateStatus(); render(); return; }
-    fetching=true; updateStatus();
+    fetching=true; lastRefreshAt=Date.now(); updateStatus();
     var stations=allStations(route), idx=0, any=false;
     function worker(){
       if (idx>=stations.length) return Promise.resolve();
@@ -932,9 +1002,17 @@
   window.addEventListener("online", function(){ updateStatus(); refresh(); });
   window.addEventListener("offline", function(){ updateStatus(); });
   document.addEventListener("visibilitychange", function(){
-    if (!document.hidden){ render(); }   // refresh ages on return to app
+    if (!document.hidden){
+      render();   // refresh ages on return to app
+      // ...and re-fetch if the shown weather is >10 min old (stale-report guard)
+      if (navigator.onLine && Date.now()-lastRefreshAt>10*60000) refresh();
+    }
   });
-  setInterval(function(){ if (!document.hidden && !fetching) render(); }, 60000);
+  setInterval(function(){
+    if (document.hidden || fetching) return;
+    render();
+    if (navigator.onLine && Date.now()-lastRefreshAt>10*60000) refresh();
+  }, 60000);
 
   /* ---------- PWA: install prompt, manifest, service worker ---------- */
   window.addEventListener("beforeinstallprompt", function(e){
