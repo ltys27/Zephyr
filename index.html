@@ -16,7 +16,7 @@
   :root{
     --bg:#000; --panel:#161618; --panel2:#1e1e20; --line:#2a2a2d;
     --text:#f5f5f7; --dim:#a7a7ad; --faint:#6e6e73;
-    --orange:#ff7a00; --green:#22c55e; --amber:#f5a623; --red:#ff453a;
+    --orange:#ff7a00; --gold:#ffcf40; --green:#22c55e; --amber:#f5a623; --red:#ff453a;
     --blue:#2f7bff; --magenta:#c026d3; --cyan:#38bdf8;
   }
   html{ background:var(--bg); }
@@ -78,6 +78,22 @@
     padding:13px 44px 13px 15px; font:inherit; font-weight:700; font-size:1.02rem; min-height:50px;
   }
   .dest-select:focus{ outline:2px solid var(--orange); outline-offset:1px; }
+  .eta-row{ display:flex; align-items:center; gap:10px; margin:-4px 0 14px; }
+  .eta-row .picker-label{ margin:0; flex:none; }
+  .eta-input{ width:78px; flex:none; background:var(--panel2); border:1px solid var(--line); border-radius:10px;
+    color:var(--text); font:inherit; font-weight:700; font-size:1rem; padding:8px 6px; text-align:center;
+    letter-spacing:.06em; -webkit-user-select:text; user-select:text; }
+  .eta-input:focus{ outline:2px solid var(--gold); outline-offset:1px; }
+  .eta-text{ flex:1; min-width:0; color:var(--gold); font-size:.84rem; line-height:1.3; }
+  .eta-text.bad{ color:var(--dim); }
+  /* TAF groups in force at the ETA */
+  .eta{ background:rgba(255,196,0,.2); border-radius:3px; -webkit-box-decoration-break:clone; box-decoration-break:clone; }
+  .eta-plain{ color:var(--gold); font-weight:700; }
+  .decoded .period.eta-per{ color:var(--gold); }
+  .decoded .eta-per{ background:rgba(255,196,0,.14); }
+  .badge.flag{ background:var(--red); color:#fff; font-weight:700; white-space:nowrap; }
+  .badge.flag.amb{ background:var(--amber); color:#000; }
+  .flags{ margin-top:3px; }
 
   /* sections + rows */
   h2.section{
@@ -151,7 +167,7 @@
   .rawwrap{ display:flex; align-items:flex-start; gap:12px; margin-top:5px; }
   .rawmain{ flex:1; min-width:0; font-size:.86rem; line-height:1.5; word-break:break-word; color:var(--text); }
   .rawmain .rawtaf{ margin-top:9px; }
-  .rawside{ flex:none; width:58px; display:flex; flex-direction:column; align-items:flex-end; gap:5px; }
+  .rawside{ flex:none; min-width:58px; display:flex; flex-direction:column; align-items:flex-end; gap:5px; }
   .rawside .badge{ font-size:.74rem; padding:3px 8px; border-radius:6px; }
   .rawside .age{ font-size:.95rem; margin-top:2px; }
 
@@ -208,6 +224,12 @@
 
   <label class="picker-label" for="destSelect">Destination</label>
   <select class="dest-select" id="destSelect" aria-label="Choose destination"></select>
+  <div class="eta-row">
+    <label class="picker-label" for="etaInput">ETA UTC</label>
+    <input class="eta-input" id="etaInput" type="text" inputmode="numeric" maxlength="4" placeholder="HHMM" autocomplete="off" aria-describedby="etaText">
+    <span class="eta-text" id="etaText"></span>
+    <button type="button" class="btn" id="etaClear" hidden>Clear</button>
+  </div>
 
   <main id="sections"></main>
 
@@ -262,7 +284,7 @@
     </ol>
   </div>
 
-  <p class="foot">METAR/TAF: MET Norway (api.met.no) and NOAA Aviation Weather Center, whichever report is newer, labelled by source; METAR also checks VATSIM when both are missing or over 45 min old. The NOAA data is republished by this app every 10 minutes or so, so it can trail NOAA slightly. Flight category from ceiling &amp; visibility. Destination alternates: Combined Airport Briefing 02 Dec 2026 (A320). Enroute alternates curated — OFP/bug card prevails. Always cross-check against the OFP and official briefing before flight.</p>
+  <p class="foot">METAR/TAF: MET Norway (api.met.no) and NOAA Aviation Weather Center, whichever report is newer, labelled by source; Indonesian stations NOAA does not carry come from BMKG; METAR also checks VATSIM when the others are missing or over 45 min old. While open, the app refreshes itself every few minutes. Enter an ETA to show the TAF groups in force at that time in gold. Flight category from ceiling &amp; visibility. Destination alternates: Combined Airport Briefing 02 Dec 2026 (A320). Enroute alternates curated — OFP/bug card prevails. Always cross-check against the OFP and official briefing before flight.</p>
 </div>
 
 <script>
@@ -448,6 +470,11 @@
   var openSet = {};       // "section:icao" -> true
   var fetching = false;
   var lastRefreshAt = 0;
+  var eta = null;         // {dest, ms}: arrival time for the gold TAF highlight
+  try {
+    var savedEta = JSON.parse(localStorage.getItem("aerowx:eta")||"null");
+    if (savedEta && savedEta.dest && savedEta.ms) eta = savedEta;
+  } catch(e){}
   var lastMiss = 0, lastTotal = 0;   // stations that returned nothing on the last refresh
   var display = { format:"summary", show:"both" };
   try {
@@ -662,6 +689,117 @@
     function t(x){ return ord(x.slice(0,2))+" "+x.slice(2,4)+":00Z"; }
     return t(a)+" – "+t(b);
   }
+  // Day-of-month + time -> epoch ms, in whichever month puts it nearest to
+  // ref (so a 31st report read on the 1st resolves to last month). hh may be 24.
+  function dhMs(dd,hh,mm,ref){
+    var r=new Date(ref), best=null;
+    for (var k=-1;k<=1;k++){
+      var d=new Date(Date.UTC(r.getUTCFullYear(), r.getUTCMonth()+k, dd, hh===24?0:hh, mm));
+      if (d.getUTCDate()!==dd) continue;              // that month has no such day
+      var t=d.getTime()+(hh===24?86400000:0);
+      if (best==null || Math.abs(t-ref)<Math.abs(best-ref)) best=t;
+    }
+    return best;
+  }
+  /* ---------- ETA: TAF groups in force at the arrival time ---------- */
+  function etaMs(){
+    if (!eta || eta.dest!==route.dest) return null;
+    if (Date.now()>eta.ms+3*3600e3){ eta=null; try{ localStorage.removeItem("aerowx:eta"); }catch(e){} return null; }
+    return eta.ms;
+  }
+  // Split a TAF into base + change groups, the same way decodedTafHtml does,
+  // with each group's character range and time window.
+  function tafSegs(taf){
+    var toks=[], m, re=/\S+/g;
+    while ((m=re.exec(taf))) toks.push({ s:m.index, t:m[0] });
+    function tk(n){ return toks[n] ? toks[n].t : ""; }
+    var i=0, ref=Date.now();
+    if (tk(i)==="TAF") i++;
+    if (/^(AMD|COR)$/.test(tk(i))) i++;
+    if (/^[A-Z]{4}$/.test(tk(i))) i++;
+    if ((m=tk(i).match(/^(\d{2})(\d{2})(\d{2})Z$/))){ ref=dhMs(+m[1],+m[2],+m[3],ref)||ref; i++; }
+    function win(x){
+      var a=x.match(/^(\d{2})(\d{2})\/(\d{2})(\d{2})$/);
+      return a ? [dhMs(+a[1],+a[2],0,ref), dhMs(+a[3],+a[4],0,ref)] : null;
+    }
+    var segs=[{ type:"BASE", s:toks[i]?toks[i].s:0, from:null, to:null }], w;
+    if ((w=win(tk(i)))){ segs[0].from=w[0]; segs[0].to=w[1]; i++; }
+    while (i<toks.length){
+      var t=tk(i);
+      if ((m=t.match(/^FM(\d{2})(\d{2})(\d{2})$/))){
+        segs.push({ type:"FM", s:toks[i].s, from:dhMs(+m[1],+m[2],+m[3],ref), to:null }); i++; continue;
+      }
+      if (/^(BECMG|TEMPO|INTER)$/.test(t) && (w=win(tk(i+1)))){
+        segs.push({ type:t==="BECMG"?"BECMG":"TEMPO", s:toks[i].s, from:w[0], to:w[1] }); i+=2; continue;
+      }
+      if (/^PROB\d{2}$/.test(t)){
+        var j=i+1, sg={ type:"TEMPO", s:toks[i].s, from:null, to:null };
+        if (/^(TEMPO|INTER)$/.test(tk(j))) j++;
+        if ((w=win(tk(j)))){ sg.from=w[0]; sg.to=w[1]; j++; }
+        segs.push(sg); i=j; continue;
+      }
+      i++;
+    }
+    segs.forEach(function(g,k){ g.e = k+1<segs.length ? segs[k+1].s : taf.length; });
+    return segs;
+  }
+  // Which groups apply at time T: the prevailing forecast (base, or the last
+  // FM already in effect) with every BECMG begun by T, plus any TEMPO/PROB
+  // window containing T. out=true when T is outside the TAF's validity.
+  function tafGold(taf,T){
+    var r={ idx:{}, segs:[], on:false, out:false };
+    if (!taf || T==null) return r;
+    var segs=tafSegs(taf), b=segs[0], p=0;
+    if (b.from==null || b.to==null || T<b.from || T>b.to){ r.out=true; return r; }
+    segs.forEach(function(g,k){ if (g.type==="FM" && g.from!=null && g.from<=T) p=k; });
+    r.idx[p]=true;
+    segs.forEach(function(g,k){
+      if (k<=p || g.from==null) return;
+      if (g.type==="BECMG" && g.from<=T) r.idx[k]=true;
+      if (g.type==="TEMPO" && g.from<=T && T<=g.to) r.idx[k]=true;
+    });
+    r.segs=segs; r.on=true;
+    return r;
+  }
+  function tafRawHtml(taf){
+    var g=tafGold(taf, etaMs()), ranges=[];
+    if (g.on) g.segs.forEach(function(sg,k){
+      if (g.idx[k]) ranges.push([sg.s, sg.s+taf.slice(sg.s,sg.e).replace(/\s+$/,"").length]);
+    });
+    return hlRaw(taf, ranges);
+  }
+  function etaNote(taf){
+    var T=etaMs(); if (T==null) return "";
+    return tafGold(taf,T).out ? " · ETA outside this TAF" : " · gold = at ETA "+fmtUTC(T).replace(":","");
+  }
+  function setEta(str){
+    var m=String(str||"").replace(/\D/g,"").match(/^(\d{2})(\d{2})$/);
+    if (!m || +m[1]>23 || +m[2]>59) eta=null;
+    else {
+      var now=Date.now(), d=new Date(now);
+      var t=Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), +m[1], +m[2]);
+      if (t<now-30*60000) t+=86400000;        // already passed today: it means tomorrow
+      eta={ dest:route.dest, ms:t };
+    }
+    try {
+      if (eta) localStorage.setItem("aerowx:eta", JSON.stringify(eta));
+      else localStorage.removeItem("aerowx:eta");
+    } catch(e){}
+    render();
+  }
+  function renderEta(){
+    var T=etaMs(), inp=$("etaInput"), txt=$("etaText");
+    if (document.activeElement!==inp){
+      var d=new Date(T||0);
+      inp.value = T ? pad(d.getUTCHours())+pad(d.getUTCMinutes()) : "";
+    }
+    var typed=inp.value.replace(/\D/g,"");
+    if (T){ txt.className="eta-text"; txt.textContent="TAF at "+ord(new Date(T).getUTCDate())+" "+fmtUTC(T)+" in gold"; }
+    else if (typed && document.activeElement!==inp){ txt.className="eta-text bad"; txt.textContent="4 digits, e.g. 0930"; }
+    else { txt.className="eta-text bad"; txt.textContent=""; }
+    $("etaClear").hidden=!T;
+  }
+
   function decodedTafHtml(taf){
     if (!taf) return "";
     var toks = taf.replace(/^TAF\s+(AMD\s+|COR\s+)?/,"").split(/\s+/);
@@ -690,12 +828,12 @@
       }
       periods[periods.length-1].toks.push(tok); i++;
     }
-    var h='<div class="decoded">';
-    periods.forEach(function(per){
-      var conds=decodeConditions(per.toks);
-      h+='<div class="period">'+esc(per.head)+'</div>';
-      h+= conds.length ? conds.map(function(c){ return '<div>'+esc(c)+'</div>'; }).join("")
-                       : '<div>—</div>';
+    var h='<div class="decoded">', gold=tafGold(taf, etaMs());
+    periods.forEach(function(per,k){
+      var conds=decodeConditions(per.toks), g=gold.idx[k]?' class="eta-per"':"";
+      h+='<div class="period'+(gold.idx[k]?" eta-per":"")+'">'+esc(per.head)+'</div>';
+      h+= conds.length ? conds.map(function(c){ return '<div'+g+'>'+esc(c)+'</div>'; }).join("")
+                       : '<div'+g+'>—</div>';
     });
     return h+'</div>';
   }
@@ -732,10 +870,12 @@
     try { return mk(r.plain ? reEsc(r.kw) : r.kw); }
     catch(e){ try { return mk(reEsc(r.kw)); } catch(e2){ return null; } }   // bad regex: match it literally
   }
-  function hlRaw(text){
+  function hlRaw(text, gold){   // gold: [[start,end],...] character ranges at the ETA
     text=String(text==null?"":text);
-    if (!hl.nato && !hl.rules.length) return esc(text);
-    var col=new Array(text.length), toks=[], m, re=/\S+/g;
+    gold=gold||[];
+    if (!hl.nato && !hl.rules.length && !gold.length) return esc(text);
+    var col=new Array(text.length), au=new Array(text.length), toks=[], m, re=/\S+/g;
+    gold.forEach(function(r){ for (var q=r[0];q<r[1]&&q<text.length;q++) au[q]=1; });
     while ((m=re.exec(text))) toks.push({ s:m.index, t:m[0] });
     function paint(s,n,c){ for (var i=s;i<s+n;i++) col[i]=c; }
     if (hl.nato) toks.forEach(function(k){ var c=natoColor(k.t); if (c) paint(k.s,k.t.length,c); });
@@ -750,10 +890,11 @@
     });
     var out="", i=0;
     while (i<text.length){
-      var c=col[i], j=i+1;
-      while (j<text.length && col[j]===c) j++;
+      var c=col[i], a=au[i], j=i+1;
+      while (j<text.length && col[j]===c && au[j]===a) j++;
       var seg=esc(text.slice(i,j));
-      out += c ? '<span class="hl" style="color:'+c+'">'+seg+'</span>' : seg;
+      var cls=(c?"hl":"")+(a?(c?" eta":"eta eta-plain"):"");
+      out += cls ? '<span class="'+cls+'"'+(c?' style="color:'+c+'"':"")+'>'+seg+'</span>' : seg;
       i=j;
     }
     return out;
@@ -802,6 +943,14 @@
   }
 
   /* ---------- render ---------- */
+  var CAT_RANK = { VFR:0, MVFR:1, IFR:2, LIFR:3 };
+  function flagsHtml(d){   // SPECI, category got worse (30 min), amended/corrected TAF
+    var h="", tm;
+    if (/^SPECI\b/.test(d.metar||"")) h+='<span class="badge flag">SPECI</span>';
+    if (d.worse && Date.now()-d.worse.at<30*60000) h+='<span class="badge flag">▼ was '+esc(d.worse.was)+'</span>';
+    if (display.show!=="metar" && (tm=(d.taf||"").match(/^TAF (AMD|COR)\b/))) h+='<span class="badge flag amb">TAF '+tm[1]+'</span>';
+    return h;
+  }
   function rowHtml(sec, it){
     var d = data[it.icao] || {};
     var p = parseMetar(d.metar);
@@ -818,12 +967,13 @@
       rh += '<span class="rawwrap" style="display:flex"><span class="rawmain">'
           + (d.metar ? hlRaw(d.metar) : '<span class="nodata">'
               + (fetching ? "Loading…" : "No data yet — tap Update on the ground") + '</span>')
-          + (display.show!=="metar" && d.taf ? '<span class="rawtaf" style="display:block">'+hlRaw(d.taf)+'</span>' : "")
+          + (display.show!=="metar" && d.taf ? '<span class="rawtaf" style="display:block">'+tafRawHtml(d.taf)+'</span>' : "")
           + (display.show!=="metar" && !d.taf && d.metar ? '<span class="rawtaf nodata" style="display:block">No TAF available.</span>' : "")
           + '</span><span class="rawside">'
           + (p ? '<span class="badge cat-'+p.cat.toLowerCase()+'">'+p.cat+'</span>' : "")
           + (display.show==="metar" ? "" : (d.taf ? '<span class="badge taf">TAF</span>' : '<span class="badge notaf">NO TAF</span>'))
           + (rAge!=null ? '<span class="age '+rAgeCls+'">'+ageText(rAge)+'</span>' : "")
+          + flagsHtml(d)
           + '</span></span>';
       return rh + '</div></div>';
     }
@@ -856,6 +1006,7 @@
          +   (display.show==="metar"?"":(d.taf?'<span class="badge taf">TAF</span>':'<span class="badge notaf">NO TAF</span>'))+'</span>'
          + '<span class="qnh" style="display:block">'+(p.qnh!=null?p.qnh+" hPa":"")+'</span>'
          + (ageMin!=null?'<span class="age '+ageCls+'" style="display:block">'+ageText(ageMin)+'</span>':"")
+         + (flagsHtml(d)?'<span class="flags" style="display:block">'+flagsHtml(d)+'</span>':"")
          + '</span></span>';
     }
     h += '</button>';
@@ -881,14 +1032,11 @@
     }
     if (display.show!=="metar"){
       if (d.taf){
-        h += '<div class="lbl">TAF'+(d.tafSrc?' · '+esc(d.tafSrc):'')+'</div>'
+        h += '<div class="lbl">TAF'+(d.tafSrc?' · '+esc(d.tafSrc):'')+esc(etaNote(d.taf))+'</div>'
            + (display.format==="decoded" ? decodedTafHtml(d.taf)
-                                          : '<div class="raw">'+hlRaw(d.taf)+'</div>');
-      } else if (it.icao==="WIDD"){
-        h += '<div class="lbl">TAF</div><div class="meta">No WIDD TAF on MET Norway or NOAA — TAF via BMKG: '
-           + '<a href="https://web-aviation.bmkg.go.id" target="_blank" rel="noopener">web-aviation.bmkg.go.id</a></div>';
+                                          : '<div class="raw">'+tafRawHtml(d.taf)+'</div>');
       } else {
-        h += '<div class="lbl">TAF</div><div class="meta">No TAF available for '+it.icao+' from MET Norway or NOAA.</div>';
+        h += '<div class="lbl">TAF</div><div class="meta">No TAF available for '+it.icao+'.</div>';
       }
     }
     h += '</div></div>';
@@ -922,6 +1070,7 @@
       b.className = b.getAttribute("data-show")===display.show ? "on" : "";
       b.setAttribute("aria-pressed", b.getAttribute("data-show")===display.show);
     });
+    renderEta();
     updateStatus();
   }
 
@@ -992,7 +1141,7 @@
     } catch(e){}
   }
 
-  /* ---------- fetch (MET Norway + NOAA feed + VATSIM) ---------- */
+  /* ---------- fetch (MET Norway + NOAA/BMKG via Worker + VATSIM) ---------- */
   function latestReport(text){
     if (!text) return null;
     var lines=text.split(/\r?\n/), reports=[], cur=null;
@@ -1043,24 +1192,10 @@
   // an unknown parameter with HTTP 400 (and no CORS header), which kills the
   // request; fetchText already sends cache:"no-store".
   var METNO="https://api.met.no/weatherapi/tafmetar/1.0/";
-  // NOAA Aviation Weather Center has no CORS, so the repo's "Weather data"
-  // workflow publishes its METAR/TAF for every station to the wx-data branch.
-  // One small file covers all stations; fetched at most once a minute.
-  var WX_FEED="https://raw.githubusercontent.com/ltys27/Zephyr/wx-data/wx.json";
-  var feedP=null, feedAt=0;
-  function noaaFeed(){
-    if (!feedP || Date.now()-feedAt>60000){
-      feedAt=Date.now();
-      feedP=fetchText(WX_FEED).then(function(t){ return JSON.parse(t); }).catch(none);
-    }
-    return feedP;
-  }
-  function fromFeed(kind,icao){
-    return noaaFeed().then(function(f){ return report(kind,"NOAA AWC")(f && f[kind] && f[kind][icao]); });
-  }
-  // Live NOAA through the ZEPHYR Cloudflare Worker (worker/wx-proxy.js): one
-  // request per kind for the whole route, at most every 30 s. The repo feed
-  // above is the backup if the Worker fails or has nothing for a station.
+  // NOAA Aviation Weather Center has no CORS, so it is read through the ZEPHYR
+  // Cloudflare Worker (worker/wx-proxy.js): one request per kind for the whole
+  // route, at most every 30 s. The Worker adds BMKG reports for Indonesian
+  // stations NOAA lacks and names them on a final "#BMKG ..." line.
   var WX_PROXY="https://zephyr-wx.zephyr4wx-0ae.workers.dev/";
   var live={};
   function parseBulk(text){   // raw NOAA text -> { ICAO: report }, first (newest) wins
@@ -1073,6 +1208,7 @@
       cur=null;
     }
     (text||"").split(/\r?\n/).forEach(function(l){
+      if (/^#BMKG /.test(l)){ flush(); out["#bmkg"]=l.trim().split(/\s+/).slice(1); return; }
       if (!l.trim()) return flush();
       if (/^\s/.test(l) && cur) cur+=" "+l; else { flush(); cur=l; }
     });
@@ -1089,7 +1225,8 @@
   }
   function fromNoaa(kind,icao){
     return noaaLive(kind).then(function(m){
-      return (m && m[icao]) ? report(kind,"NOAA AWC")(m[icao]) : fromFeed(kind,icao);
+      if (!m || !m[icao]) return null;
+      return report(kind, (m["#bmkg"]||[]).indexOf(icao)>=0 ? "BMKG" : "NOAA AWC")(m[icao]);
     });
   }
   function fetchMetar(icao){
@@ -1114,9 +1251,7 @@
     if(!taf) return null;
     var m=taf.match(new RegExp("(?:TAF\\s+(?:AMD\\s+|COR\\s+)?)?"+icao+"\\s+(\\d{2})(\\d{2})(\\d{2})Z"));
     if(!m) return null;
-    var now=new Date(), d=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),+m[1],+m[2],+m[3]));
-    if(d-now>86400000) d=new Date(d-86400000*28);
-    return d.getTime();
+    return dhMs(+m[1],+m[2],+m[3],Date.now());
   }
   function tafFresh(taf,icao){
     var t=tafIssueMs(taf,icao);
@@ -1143,7 +1278,14 @@
     var pm=fetchMetar(icao).then(function(r){
       if (!r) return;
       var prev=slot();
-      if (!prev.metar || metarObsMs(r.text)>=metarObsMs(prev.metar)){ prev.metar=r.text; prev.metarSrc=r.src; }
+      if (!prev.metar || metarObsMs(r.text)>=metarObsMs(prev.metar)){
+        var was=parseMetar(prev.metar), now=parseMetar(r.text);
+        if (was && now && prev.metar!==r.text){
+          if (CAT_RANK[now.cat]>CAT_RANK[was.cat]) prev.worse={ was:was.cat, at:Date.now() };
+          else if (CAT_RANK[now.cat]<CAT_RANK[was.cat]) delete prev.worse;
+        }
+        prev.metar=r.text; prev.metarSrc=r.src;
+      }
       got=true; render();
     }).catch(none);
     var pt=fetchTaf(icao).then(function(r){
@@ -1222,21 +1364,34 @@
     b.setAttribute("aria-expanded", !!openSet[key]);
   });
   $("refreshBtn").addEventListener("click", refresh);
+  $("etaInput").addEventListener("input", function(e){
+    var v=e.target.value.replace(/\D/g,"").slice(0,4);
+    if (v!==e.target.value) e.target.value=v;
+    if (v.length===4){ e.target.blur(); setEta(v); }
+  });
+  $("etaInput").addEventListener("change", function(e){ setEta(e.target.value); });
+  $("etaInput").addEventListener("keydown", function(e){ if (e.key==="Enter"){ e.preventDefault(); e.target.blur(); } });
+  $("etaClear").addEventListener("click", function(){ $("etaInput").value=""; setEta(""); });
+  // New METARs reach the feeds a few minutes after :00 and :30, so check
+  // every 2 min in that window and every 5 min otherwise.
+  function refreshDue(){
+    var min=new Date().getUTCMinutes()%30;
+    return navigator.onLine && Date.now()-lastRefreshAt > ((min>=2 && min<=14) ? 2 : 5)*60000;
+  }
   window.addEventListener("online", function(){ updateStatus(); refresh(); });
   window.addEventListener("offline", function(){ updateStatus(); });
   document.addEventListener("visibilitychange", function(){
     if (!document.hidden){
       expireIfOld();
       render();   // refresh ages on return to app
-      // ...and re-fetch if the shown weather is >10 min old (stale-report guard)
-      if (navigator.onLine && Date.now()-lastRefreshAt>10*60000) refresh();
+      if (refreshDue()) refresh();
     }
   });
   setInterval(function(){
     if (document.hidden || fetching) return;
     expireIfOld();
     render();
-    if (navigator.onLine && Date.now()-lastRefreshAt>10*60000) refresh();
+    if (refreshDue()) refresh();
   }, 60000);
 
   /* ---------- zoom lock: kill pinch-zoom where the viewport flag is ignored ---------- */
