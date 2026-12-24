@@ -1,6 +1,6 @@
 // ZEPHYR service worker: cache-first app shell, network-only weather.
 // Last weather data itself is cached by the page in localStorage per destination.
-const CACHE = "zephyr-v3";
+const CACHE = "zephyr-v4";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg"];
 
 self.addEventListener("install", (e) => {

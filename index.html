@@ -159,7 +159,7 @@
     </ol>
   </div>
 
-  <p class="foot">METAR/TAF: MET Norway (api.met.no); where it has no METAR (e.g. VVTS, VVDN) the METAR falls back to VATSIM and is labelled “via VATSIM”. WIDD Batam TAF is not carried there — check BMKG. Flight category from ceiling &amp; visibility. Destination alternates: Combined Airport Briefing 02 Dec 2026 (A320). Enroute alternates curated — OFP/bug card prevails. Always cross-check against the OFP and official briefing before flight.</p>
+  <p class="foot">METAR/TAF: MET Norway (api.met.no) first; stations it misses (e.g. VVTS, VVDN, VVNB, WAHS, WIDD, VOTV, VOVZ) fall back to NOAA Aviation Weather Center, and Indonesian stations to BMKG, labelled by source. METAR falls back to VATSIM where needed. Flight category from ceiling &amp; visibility. Destination alternates: Combined Airport Briefing 02 Dec 2026 (A320). Enroute alternates curated — OFP/bug card prevails. Always cross-check against the OFP and official briefing before flight.</p>
 </div>
 
 <script>
@@ -551,12 +551,12 @@
       h += '<div class="lbl">METAR</div><div class="meta">Not available.</div>';
     }
     if (d.taf){
-      h += '<div class="lbl">TAF</div><div class="raw">'+esc(d.taf)+'</div>';
+      h += '<div class="lbl">TAF'+(d.tafSrc?' · '+esc(d.tafSrc):'')+'</div><div class="raw">'+esc(d.taf)+'</div>';
     } else if (it.icao==="WIDD"){
       h += '<div class="lbl">TAF</div><div class="meta">No WIDD TAF on MET Norway — TAF via BMKG: '
          + '<a href="https://web-aviation.bmkg.go.id" target="_blank" rel="noopener">web-aviation.bmkg.go.id</a></div>';
     } else {
-      h += '<div class="lbl">TAF</div><div class="meta">No TAF available from MET Norway for '+it.icao+'.</div>';
+      h += '<div class="lbl">TAF</div><div class="meta">No TAF available for '+it.icao+' from MET Norway / NOAA / national service.</div>';
     }
     h += '</div></div>';
     return h;
@@ -676,16 +676,52 @@
           .catch(function(){ return null; });
       });
   }
-  function fetchStation(icao){
+  function tafFresh(taf,icao){
+    if(!taf) return false;
+    var m=taf.match(new RegExp("(?:TAF\\s+(?:AMD\\s+|COR\\s+)?)?"+icao+"\\s+(\\d{2})(\\d{2})(\\d{2})Z"));
+    if(!m) return false;
+    var now=new Date(), d=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),+m[1],+m[2],+m[3]));
+    if(d-now>86400000) d=new Date(d-86400000*28);
+    return (now-d) < 36*3600000 && (now-d) > -6*3600000;
+  }
+  function extractTaf(text,icao){
+    if(!text) return null;
+    var t=text.replace(/<[^>]+>/g," ").replace(/&amp;/g,"&").replace(/\s+/g," ");
+    var re=new RegExp("TAF\\s+(?:AMD\\s+|COR\\s+)?"+icao+"\\s+\\d{6}Z[^=]*","i");
+    var m=t.match(re); if(m) return m[0].trim();
+    var r=latestReport(text);
+    return (r && r.indexOf(icao)>=0) ? r : null;
+  }
+  function viaProxy(url){
+    return fetchText("https://api.allorigins.win/raw?url="+encodeURIComponent(url));
+  }
+  function fetchTaf(icao){
     var base="https://api.met.no/weatherapi/tafmetar/1.0/";
-    return Promise.all([
-      fetchMetar(icao),
-      fetchText(base+"taf.txt?icao="+icao).then(latestReport).catch(function(){return null;})
-    ]).then(function(r){
+    return fetchText(base+"taf.txt?icao="+icao).then(latestReport).catch(function(){return null;})
+    .then(function(taf){
+      if(tafFresh(taf,icao)) return {text:taf,src:"MET Norway"};
+      // NOAA AWC has the stations MET Norway misses but no CORS — via proxy, retry once (flaky)
+      var awc="https://aviationweather.gov/api/data/taf?ids="+icao+"&format=raw";
+      return viaProxy(awc).catch(function(){return viaProxy(awc);})
+        .then(function(t){ var x=extractTaf(t,icao); return tafFresh(x,icao)?{text:x,src:"NOAA AWC"}:null; })
+        .catch(function(){return null;});
+    }).then(function(r){
+      if(r) return r;
+      // National service: BMKG (Indonesia) station feed, via proxy (direct is geo/CORS blocked)
+      if(/^(WA|WI|WQ)/.test(icao)){
+        return viaProxy("https://web-aviation.bmkg.go.id/latest/station.xml")
+          .then(function(t){ var x=extractTaf(t,icao); return tafFresh(x,icao)?{text:x,src:"BMKG"}:null; })
+          .catch(function(){return null;});
+      }
+      return null;
+    });
+  }
+  function fetchStation(icao){
+    return Promise.all([fetchMetar(icao),fetchTaf(icao)]).then(function(r){
       var prev=data[icao]||{};
       var got=false;
       if (r[0]){ prev.metar=r[0].text; prev.metarSrc=r[0].src; got=true; }
-      if (r[1]){ prev.taf=r[1]; got=true; }
+      if (r[1]){ prev.taf=r[1].text; prev.tafSrc=r[1].src; got=true; }
       if (got) data[icao]=prev;
       return got;
     });
