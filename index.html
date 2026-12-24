@@ -137,11 +137,33 @@
   .rawrow .name{ font-size:1.08rem; font-weight:700; }
   .rawrow .icao{ font-size:1.05rem; font-weight:700; }
   .rawwrap{ display:flex; align-items:flex-start; gap:12px; margin-top:5px; }
-  .rawmain{ flex:1; min-width:0; font-size:1.02rem; line-height:1.42; word-break:break-word; color:var(--text); }
+  .rawmain{ flex:1; min-width:0; font-size:.86rem; line-height:1.5; word-break:break-word; color:var(--text); }
   .rawmain .rawtaf{ margin-top:9px; }
   .rawside{ flex:none; width:58px; display:flex; flex-direction:column; align-items:flex-end; gap:5px; }
   .rawside .badge{ font-size:.74rem; padding:3px 8px; border-radius:6px; }
   .rawside .age{ font-size:.95rem; margin-top:2px; }
+
+  /* highlight keywords */
+  .hl{ font-weight:700; }
+  .hl-panel{ background:var(--panel); border-radius:14px; padding:12px 13px; margin:8px 0 4px; font-size:.88rem; }
+  .hl-panel[hidden]{ display:none; }
+  .hl-row{ display:flex; align-items:center; gap:10px; }
+  .hl-row .grow{ flex:1; min-width:0; }
+  .hl-sub{ color:var(--dim); font-size:.78rem; line-height:1.45; margin-top:2px; }
+  .hl-item{ display:flex; align-items:center; gap:8px; padding:5px 0; border-top:1px solid var(--line);
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+  #hlList{ margin-top:10px; }
+  .hl-item .hl{ flex:1; min-width:0; word-break:break-all; }
+  .hl-tag{ color:var(--faint); font-size:.74rem; font-family:-apple-system,BlinkMacSystemFont,sans-serif; white-space:nowrap; }
+  .hl-item button{ color:var(--dim); min-width:36px; }
+  .hl-add{ border-top:1px solid var(--line); margin-top:2px; padding-top:10px; }
+  .hl-add input[type=text]{ width:100%; background:#0c0c0d; border:1px solid var(--line); border-radius:9px; color:var(--text);
+    padding:9px 11px; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:16px; }
+  .hl-colors{ display:flex; gap:9px; flex-wrap:wrap; margin:10px 0; }
+  .sw{ width:30px; height:30px; min-height:30px; border-radius:50%; border:2px solid transparent; padding:0; }
+  .sw.on{ border-color:#fff; box-shadow:0 0 0 2px #000 inset; }
+  .hl-checks{ display:flex; gap:8px 16px; flex-wrap:wrap; align-items:center; color:var(--dim); margin-bottom:10px; }
+  .hl-checks label{ display:flex; gap:6px; align-items:center; }
 
   .help{ margin-top:22px; background:var(--panel); border-radius:14px; padding:13px 15px; font-size:.88rem; line-height:1.6; color:var(--dim); }
   .help b{ color:var(--text); }
@@ -181,6 +203,30 @@
     <div class="opt-group"><span class="opt-label">Show</span>
       <div class="seg" id="showSeg" role="group" aria-label="Reports to show">
         <button type="button" data-show="both">METAR + TAF</button><button type="button" data-show="metar">METAR only</button>
+      </div>
+    </div>
+    <div class="opt-group"><button type="button" class="btn" id="hlBtn" aria-expanded="false" aria-controls="hlPanel">Highlight</button></div>
+  </div>
+
+  <div class="hl-panel" id="hlPanel" hidden>
+    <div class="hl-row">
+      <div class="grow"><b>NATO MIL colours</b>
+        <div class="hl-sub"><span id="hlLegend"></span> on visibility (metres) and cloud (SCT/BKN/OVC) in raw METAR and TAF.</div>
+      </div>
+      <button type="button" class="btn" id="hlNato" aria-pressed="false">Off</button>
+    </div>
+    <div id="hlList"></div>
+    <div class="hl-add">
+      <input type="text" id="hlKw" placeholder="Keyword or regex, e.g. TS|CB" aria-label="Keyword to highlight"
+             autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" />
+      <div class="hl-colors" id="hlColors" role="group" aria-label="Highlight colour"></div>
+      <div class="hl-checks">
+        <label><input type="checkbox" id="hlExact" /> Exact matching</label>
+        <label><input type="checkbox" id="hlPlain" /> Disable regular expressions</label>
+      </div>
+      <div class="hl-row">
+        <div class="grow hl-sub">Case-insensitive. Examples: <b>G[3-9]\dKT</b> gusts ≥ 30 kt · <b>BKN00\d</b> broken below 1000 ft · <b>\+?TSRA</b></div>
+        <button type="button" class="btn primary" id="hlAdd">Add</button>
       </div>
     </div>
   </div>
@@ -634,6 +680,88 @@
     return h+'</div>';
   }
 
+  /* ---------- highlight keywords: NATO MIL colours + user rules on raw text ---------- */
+  var NATO = { BLU:"#4da3ff", WHT:"#ffffff", GRN:"#30d158", YLO:"#ffd60a", AMB:"#ff9f0a", RED:"#ff453a" };
+  var HL_COLORS = ["#ff453a","#ff9f0a","#ffd60a","#30d158","#40c8e0","#4da3ff","#bf5af2","#ff6eb4","#c8a27a","#ffffff"];
+  var hl = { nato:true, rules:[] };
+  try {
+    var savedHl = JSON.parse(localStorage.getItem("aerowx:highlight")||"null");
+    if (savedHl){
+      hl.nato = savedHl.nato!==false;
+      if (Array.isArray(savedHl.rules)) hl.rules = savedHl.rules.filter(function(r){
+        return r && typeof r.kw==="string" && r.kw && /^#[0-9a-f]{6}$/i.test(r.color||""); });
+    }
+  } catch(e){}
+  function saveHl(){ try{ localStorage.setItem("aerowx:highlight", JSON.stringify(hl)); }catch(e){} }
+  function natoColor(tok){
+    var m, v;
+    if (tok==="CAVOK") return NATO.BLU;
+    if ((m=tok.match(/^(\d{4})(NDV|[NSEW]{1,2})?$/))){
+      v=+m[1];
+      return NATO[v>=8000?"BLU":v>=5000?"WHT":v>=3700?"GRN":v>=1600?"YLO":v>=800?"AMB":"RED"];
+    }
+    if ((m=tok.match(/^(SCT|BKN|OVC|VV)(\d{3})(CB|TCU)?$/))){
+      v=+m[2]*100;
+      return NATO[v>=2500?"BLU":v>=1500?"WHT":v>=700?"GRN":v>=300?"YLO":v>=200?"AMB":"RED"];
+    }
+    return null;
+  }
+  function reEsc(x){ return x.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"); }
+  function ruleRe(r, whole){
+    function mk(src){ return new RegExp(whole ? "^(?:"+src+")$" : src, whole ? "i" : "gi"); }
+    try { return mk(r.plain ? reEsc(r.kw) : r.kw); }
+    catch(e){ try { return mk(reEsc(r.kw)); } catch(e2){ return null; } }   // bad regex: match it literally
+  }
+  function hlRaw(text){
+    text=String(text==null?"":text);
+    if (!hl.nato && !hl.rules.length) return esc(text);
+    var col=new Array(text.length), toks=[], m, re=/\S+/g;
+    while ((m=re.exec(text))) toks.push({ s:m.index, t:m[0] });
+    function paint(s,n,c){ for (var i=s;i<s+n;i++) col[i]=c; }
+    if (hl.nato) toks.forEach(function(k){ var c=natoColor(k.t); if (c) paint(k.s,k.t.length,c); });
+    hl.rules.forEach(function(r){          // user rules win over NATO colours
+      var x=ruleRe(r, !!r.exact), mm;
+      if (!x) return;
+      if (r.exact){ toks.forEach(function(k){ if (x.test(k.t)) paint(k.s,k.t.length,r.color); }); return; }
+      while ((mm=x.exec(text))){
+        if (!mm[0].length){ x.lastIndex++; continue; }
+        paint(mm.index, mm[0].length, r.color);
+      }
+    });
+    var out="", i=0;
+    while (i<text.length){
+      var c=col[i], j=i+1;
+      while (j<text.length && col[j]===c) j++;
+      var seg=esc(text.slice(i,j));
+      out += c ? '<span class="hl" style="color:'+c+'">'+seg+'</span>' : seg;
+      i=j;
+    }
+    return out;
+  }
+  var hlPick = HL_COLORS[0];
+  function renderHl(){
+    var nb=$("hlNato");
+    nb.className="btn"+(hl.nato?" primary":""); nb.textContent=hl.nato?"On":"Off"; nb.setAttribute("aria-pressed", hl.nato);
+    $("hlLegend").innerHTML = ["BLU","WHT","GRN","YLO","AMB","RED"].map(function(k){
+      return '<span class="hl" style="color:'+NATO[k]+'">'+k+'</span>'; }).join(" ");
+    $("hlList").innerHTML = hl.rules.map(function(r,i){
+      return '<div class="hl-item"><span class="hl" style="color:'+r.color+'">'+esc(r.kw)+'</span>'
+        + '<span class="hl-tag">'+[r.exact?"exact":"", r.plain?"plain text":"regex"].filter(Boolean).join(" · ")+'</span>'
+        + '<button type="button" data-del="'+i+'" aria-label="Remove '+esc(r.kw)+'">✕</button></div>';
+    }).join("");
+    $("hlColors").innerHTML = HL_COLORS.map(function(c){
+      return '<button type="button" class="sw'+(c===hlPick?" on":"")+'" data-color="'+c+'" style="background:'+c+'"'
+        + ' aria-label="Colour '+c+'" aria-pressed="'+(c===hlPick)+'"></button>';
+    }).join("");
+  }
+  function addHlRule(){
+    var kw=$("hlKw").value.trim();
+    if (!kw) return;
+    hl.rules.push({ kw:kw, color:hlPick, exact:$("hlExact").checked, plain:$("hlPlain").checked });
+    $("hlKw").value="";
+    saveHl(); renderHl(); render();
+  }
+
   /* ---------- layout / sections ---------- */
   function sectionsFor(r){
     function clean(list){ return list.filter(function(x){ return x!==r.dest && x!==BASE; }); }
@@ -668,9 +796,9 @@
       var rAge = (p && p.obsMs!=null) ? (Date.now()-p.obsMs)/60000 : null;
       var rAgeCls = rAge==null?"":(rAge<=40?"fresh":(rAge<=60?"mid":"old"));
       rh += '<span class="rawwrap" style="display:flex"><span class="rawmain">'
-          + (d.metar ? esc(d.metar) : '<span class="nodata">'
+          + (d.metar ? hlRaw(d.metar) : '<span class="nodata">'
               + (fetching ? "Loading…" : "No data yet — tap Update on the ground") + '</span>')
-          + (display.show!=="metar" && d.taf ? '<span class="rawtaf" style="display:block">'+esc(d.taf)+'</span>' : "")
+          + (display.show!=="metar" && d.taf ? '<span class="rawtaf" style="display:block">'+hlRaw(d.taf)+'</span>' : "")
           + (display.show!=="metar" && !d.taf && d.metar ? '<span class="rawtaf nodata" style="display:block">No TAF available.</span>' : "")
           + '</span><span class="rawside">'
           + (p ? '<span class="badge cat-'+p.cat.toLowerCase()+'">'+p.cat+'</span>' : "")
@@ -720,7 +848,7 @@
       if (display.format==="decoded"){
         h += decodedMetarHtml(d,p);
       } else {
-        h += '<div class="raw">'+esc(d.metar)+'</div>';
+        h += '<div class="raw">'+hlRaw(d.metar)+'</div>';
         if (p && p.obsMs!=null)
           h += '<div class="meta">Observed '+fmtDay(p.obsMs)+' '+fmtSGT(p.obsMs)+' ('+fmtUTC(p.obsMs)+') · '
              + ageText((Date.now()-p.obsMs)/60000)+' ago'
@@ -736,7 +864,7 @@
       if (d.taf){
         h += '<div class="lbl">TAF'+(d.tafSrc?' · '+esc(d.tafSrc):'')+'</div>'
            + (display.format==="decoded" ? decodedTafHtml(d.taf)
-                                          : '<div class="raw">'+esc(d.taf)+'</div>');
+                                          : '<div class="raw">'+hlRaw(d.taf)+'</div>');
       } else if (it.icao==="WIDD"){
         h += '<div class="lbl">TAF</div><div class="meta">No WIDD TAF on MET Norway — TAF via BMKG: '
            + '<a href="https://web-aviation.bmkg.go.id" target="_blank" rel="noopener">web-aviation.bmkg.go.id</a></div>';
@@ -1021,6 +1149,21 @@
     var b=e.target.closest("button[data-show]"); if (!b) return;
     display.show=b.getAttribute("data-show"); saveDisplay(); render();
   });
+  $("hlBtn").addEventListener("click", function(){
+    var p=$("hlPanel"); p.hidden=!p.hidden;
+    this.setAttribute("aria-expanded", !p.hidden);
+  });
+  $("hlNato").addEventListener("click", function(){ hl.nato=!hl.nato; saveHl(); renderHl(); render(); });
+  $("hlColors").addEventListener("click", function(e){
+    var b=e.target.closest("button[data-color]"); if (!b) return;
+    hlPick=b.getAttribute("data-color"); renderHl();
+  });
+  $("hlList").addEventListener("click", function(e){
+    var b=e.target.closest("button[data-del]"); if (!b) return;
+    hl.rules.splice(+b.getAttribute("data-del"),1); saveHl(); renderHl(); render();
+  });
+  $("hlAdd").addEventListener("click", addHlRule);
+  $("hlKw").addEventListener("keydown", function(e){ if (e.key==="Enter"){ e.preventDefault(); addHlRule(); } });
   $("sections").addEventListener("click", function(e){
     if (display.format!=="summary") return;   // already inline — nothing to expand
     if (e.target.closest("a")) return;
@@ -1074,6 +1217,7 @@
   /* ---------- boot: cached first, then update ---------- */
   pruneCaches();
   loadCache();
+  renderHl();
   render();
   if (navigator.onLine) refresh();
 })();
