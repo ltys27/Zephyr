@@ -107,7 +107,18 @@
   .badge.notaf{ background:transparent; color:var(--faint); box-shadow:0 0 0 1px var(--line) inset; }
 
   .detail{ display:none; padding:2px 13px 13px; }
-  .station.open .detail{ display:block; }
+  .station.open .detail, .station.inline .detail{ display:block; }
+  .decoded{ background:#0c0c0d; border:1px solid var(--line); border-radius:9px; padding:9px 11px; font-size:.9rem; line-height:1.55; }
+  .decoded .dl{ display:flex; gap:8px; }
+  .decoded .dk{ color:var(--faint); flex:none; width:86px; }
+  .decoded .period{ color:var(--cyan); font-weight:700; margin-top:8px; }
+  .decoded .period:first-child{ margin-top:0; }
+  .display-opts{ display:flex; gap:14px; flex-wrap:wrap; margin:-4px 0 4px; }
+  .opt-group{ display:flex; align-items:center; gap:8px; }
+  .opt-group .opt-label{ font-size:.78rem; color:var(--faint); text-transform:uppercase; letter-spacing:.08em; }
+  .seg{ display:flex; background:var(--panel2); border:1px solid var(--line); border-radius:999px; padding:2px; }
+  .seg button{ padding:5px 12px; border-radius:999px; font-size:.82rem; font-weight:600; color:var(--dim); min-height:30px; }
+  .seg button.on{ background:var(--orange); color:#000; }
   .detail .lbl{ color:var(--cyan); font-weight:700; font-size:.8rem; letter-spacing:.06em; margin:10px 0 3px; }
   .detail .lbl:first-child{ margin-top:4px; }
   .raw{
@@ -147,6 +158,19 @@
 
   <label class="picker-label" for="destSelect">Destination</label>
   <select class="dest-select" id="destSelect" aria-label="Choose destination"></select>
+
+  <div class="display-opts">
+    <div class="opt-group"><span class="opt-label">Format</span>
+      <div class="seg" id="formatSeg" role="group" aria-label="Weather format">
+        <button type="button" data-format="summary">Summary</button><button type="button" data-format="decoded">Decoded</button><button type="button" data-format="raw">Raw</button>
+      </div>
+    </div>
+    <div class="opt-group"><span class="opt-label">Show</span>
+      <div class="seg" id="showSeg" role="group" aria-label="Reports to show">
+        <button type="button" data-show="both">METAR + TAF</button><button type="button" data-show="metar">METAR only</button>
+      </div>
+    </div>
+  </div>
 
   <main id="sections"></main>
 
@@ -345,6 +369,15 @@
   var savedAt = null;     // ms epoch of cache/fetched data shown
   var openSet = {};       // "section:icao" -> true
   var fetching = false;
+  var display = { format:"summary", show:"both" };
+  try {
+    var savedDisplay = JSON.parse(localStorage.getItem("aerowx:display")||"null");
+    if (savedDisplay){
+      if (["summary","decoded","raw"].indexOf(savedDisplay.format)>=0) display.format=savedDisplay.format;
+      if (["both","metar"].indexOf(savedDisplay.show)>=0) display.show=savedDisplay.show;
+    }
+  } catch(e){}
+  function saveDisplay(){ try{ localStorage.setItem("aerowx:display", JSON.stringify(display)); }catch(e){} }
   var deferredInstall = null;
 
   var $ = function(id){ return document.getElementById(id); };
@@ -478,6 +511,107 @@
   }
   function pad3(n){ return ("00"+n).slice(-3); }
 
+
+  /* ---------- decoded METAR / TAF ---------- */
+  function cloudListText(clouds){
+    if (!clouds.length) return "";
+    return clouds.slice().sort(function(x,y){return x.ft-y.ft;}).map(function(c){
+      return CLOUD[c.amt]+" at "+c.ft+" ft"+(c.type==="CB"?" (cumulonimbus)":c.type==="TCU"?" (towering cumulus)":"");
+    }).join(" · ");
+  }
+  function dl(k,v){ return v ? '<div class="dl"><span class="dk">'+k+'</span><span>'+esc(v)+'</span></div>' : ""; }
+  function decodedMetarHtml(d,p){
+    if (!p) return '<div class="meta">Not available.</div>';
+    var wx = p.wx.map(wxText).filter(Boolean).join(", ");
+    var h = '<div class="decoded">';
+    h += dl("Wind", windText(p)+(p.windKt>0?" kt":"")+(p.windVar?" · varying "+p.windVar.replace("V","–")+"°":""));
+    h += dl("Visibility", visText(p));
+    h += dl("Weather", wx || (p.cavok ? "none significant" : ""));
+    h += dl("Cloud", p.cavok ? "none below 5,000 ft" : (cloudListText(p.clouds) || (p.noCloud?"no significant cloud":"")));
+    h += dl("Ceiling", p.ceiling!=null ? p.ceiling+" ft" : "");
+    h += dl("Temp / dew", (p.temp!=null?p.temp+"°C":"")+(p.dew!=null?" / "+p.dew+"°C":"")+(p.rh!=null?" · "+p.rh+"% RH":""));
+    h += dl("QNH", p.qnh!=null ? p.qnh+" hPa" : "");
+    if (p.obsMs!=null) h += dl("Observed", fmtDay(p.obsMs)+" "+fmtSGT(p.obsMs)+" ("+fmtUTC(p.obsMs)+") · "+ageText((Date.now()-p.obsMs)/60000)+" ago");
+    if (p.nosig) h += dl("Trend", "no significant change");
+    h += '</div>';
+    return h;
+  }
+  function decodeConditions(tokens){
+    var out=[], clouds=[], wx=[];
+    for (var i=0;i<tokens.length;i++){
+      var tok=tokens[i], m;
+      if ((m=tok.match(/^(VRB|\d{3})(\d{2,3})(?:G(\d{2,3}))?(KT|MPS)$/))){
+        var conv = m[4]==="MPS" ? 1.944 : 1;
+        var spd=Math.round(+m[2]*conv), gst=m[3]?Math.round(+m[3]*conv):null;
+        out.push("Wind "+(spd===0?"calm":((m[1]==="VRB"?"variable":pad3(+m[1])+"°")+" "+spd+" kt"+(gst?" gust "+gst+" kt":""))));
+        continue;
+      }
+      if (tok==="CAVOK"){ out.push("CAVOK — vis 10 km+, no cloud below 5,000 ft, no significant weather"); continue; }
+      if ((m=tok.match(/^(\d{4})$/))){ out.push("Visibility "+(+m[1]>=9999?"10 km or more":(+m[1]>=1000?(Math.round(+m[1]/100)/10).toString().replace(/\.0$/,"")+" km":+m[1]+" m"))); continue; }
+      if ((m=tok.match(/^P?(\d+)SM$/))){ out.push("Visibility "+m[1]+" SM"); continue; }
+      if ((m=tok.match(/^(FEW|SCT|BKN|OVC|VV)(\d{3})(CB|TCU)?$/))){
+        clouds.push({amt:m[1],ft:+m[2]*100,type:m[3]||null}); continue;
+      }
+      if (/^(NSC|SKC|CLR|NCD)$/.test(tok)){ out.push("No significant cloud"); continue; }
+      if (tok==="NSW"){ out.push("No significant weather"); continue; }
+      if ((m=tok.match(/^TX(M?\d{2})\/(\d{2})(\d{2})Z$/))){ out.push("Max temp "+parseInt(m[1].replace("M","-"),10)+"°C at "+m[3]+":00Z"); continue; }
+      if ((m=tok.match(/^TN(M?\d{2})\/(\d{2})(\d{2})Z$/))){ out.push("Min temp "+parseInt(m[1].replace("M","-"),10)+"°C at "+m[3]+":00Z"); continue; }
+      if (/^[+-]?(VC)?(MI|BC|PR|DR|BL|SH|TS|FZ)?(DZ|RA|SN|SG|IC|PL|GR|GS|UP|BR|FG|FU|VA|DU|SA|HZ|PO|SQ|FC|SS|DS)+$/.test(tok) && tok.length>=2){
+        wx.push(tok); continue;
+      }
+      // unrecognised token: keep it verbatim rather than dropping it
+      out.push(tok);
+    }
+    if (wx.length){
+      var wi=out.length;
+      for (var k=0;k<out.length;k++) if (/^(Visibility|CAVOK)/.test(out[k])) wi=k+1;
+      out.splice(wi,0,"Weather "+wx.map(wxText).filter(Boolean).join(", "));
+    }
+    if (clouds.length) out.push("Cloud "+cloudListText(clouds));
+    return out;
+  }
+  function tafPeriodText(a,b){
+    function t(x){ return x.slice(0,2)+"th "+x.slice(2,4)+":00Z"; }
+    return t(a)+" – "+t(b);
+  }
+  function decodedTafHtml(taf){
+    if (!taf) return "";
+    var toks = taf.replace(/^TAF\s+(AMD\s+|COR\s+)?/,"").split(/\s+/);
+    // toks: ICAO, issue DDHHMMZ, validity DDHH/DDHH, conditions...
+    var i=0;
+    if (/^[A-Z]{4}$/.test(toks[i]||"")) i++;
+    if (/^\d{6}Z$/.test(toks[i]||"")) i++;
+    var validity=null;
+    if (/^\d{4}\/\d{4}$/.test(toks[i]||"")){ validity=toks[i]; i++; }
+    var periods=[{ head: validity ? "Valid "+tafPeriodText(validity.slice(0,4),validity.slice(5,9)) : "Forecast", toks:[] }];
+    while (i<toks.length){
+      var tok=toks[i], m;
+      if ((m=tok.match(/^FM(\d{2})(\d{2})(\d{2})$/))){
+        periods.push({head:"From "+m[1]+"th "+m[2]+":"+m[3]+"Z", toks:[]}); i++; continue;
+      }
+      if (/^(BECMG|TEMPO|INTER)$/.test(tok) && /^\d{4}\/\d{4}$/.test(toks[i+1]||"")){
+        var lbl = tok==="BECMG"?"Becoming":(tok==="TEMPO"?"Temporary":"Intermittent");
+        periods.push({head:lbl+" "+tafPeriodText(toks[i+1].slice(0,4),toks[i+1].slice(5,9)), toks:[]});
+        i+=2; continue;
+      }
+      if ((m=tok.match(/^PROB(\d{2})$/))){
+        var head=m[1]+"% probability", j=i+1;
+        if (/^(TEMPO|INTER)$/.test(toks[j]||"")){ head+=" "+(toks[j]==="TEMPO"?"temporary":"intermittent"); j++; }
+        if (/^\d{4}\/\d{4}$/.test(toks[j]||"")){ head+=" "+tafPeriodText(toks[j].slice(0,4),toks[j].slice(5,9)); j++; }
+        periods.push({head:head, toks:[]}); i=j; continue;
+      }
+      periods[periods.length-1].toks.push(tok); i++;
+    }
+    var h='<div class="decoded">';
+    periods.forEach(function(per){
+      var conds=decodeConditions(per.toks);
+      h+='<div class="period">'+esc(per.head)+'</div>';
+      h+= conds.length ? conds.map(function(c){ return '<div>'+esc(c)+'</div>'; }).join("")
+                       : '<div>—</div>';
+    });
+    return h+'</div>';
+  }
+
   /* ---------- layout / sections ---------- */
   function sectionsFor(r){
     function clean(list){ return list.filter(function(x){ return x!==r.dest && x!==BASE; }); }
@@ -503,7 +637,8 @@
     var p = parseMetar(d.metar);
     var key = sec.key+":"+it.icao;
     var open = !!openSet[key];
-    var h = '<div class="station'+(open?" open":"")+'">';
+    var inline = display.format!=="summary";
+    var h = '<div class="station'+(open?" open":"")+(inline?" inline":"")+'">';
     h += '<button class="row" data-key="'+key+'" aria-expanded="'+open+'">';
     h += '<span class="r1"><span class="badge '+it.cls+'">'+it.badge+'</span>'
        + '<span class="name">'+esc(NAMES[it.icao]||it.icao)+'</span>'
@@ -529,34 +664,44 @@
          + '<span class="temp">'+(p.temp!=null?p.temp+"°C":"—")
          +   '<span class="badge cat-'+p.cat.toLowerCase()+'">'+p.cat+'</span></span>'
          + '<span class="dew">'+(p.dew!=null?p.dew+"°C":"")+(p.rh!=null?" "+p.rh+"%":"")
-         +   (d.taf?'<span class="badge taf">TAF</span>':'<span class="badge notaf">NO TAF</span>')+'</span>'
+         +   (display.show==="metar"?"":(d.taf?'<span class="badge taf">TAF</span>':'<span class="badge notaf">NO TAF</span>'))+'</span>'
          + '<span class="qnh" style="display:block">'+(p.qnh!=null?p.qnh+" hPa":"")+'</span>'
          + (ageMin!=null?'<span class="age '+ageCls+'" style="display:block">'+ageText(ageMin)+'</span>':"")
          + '</span></span>';
     }
     h += '</button>';
 
-    // detail
+    // detail: Summary = raw on tap; Decoded/Raw = inline, no tap needed.
+    // Show setting drops the TAF block (and badge) in METAR-only mode.
     h += '<div class="detail">';
     if (d.metar){
-      h += '<div class="lbl">METAR'+(d.metarSrc==="VATSIM"?' · via VATSIM':'')+'</div><div class="raw">'+esc(d.metar)+'</div>';
-      if (p && p.obsMs!=null)
-        h += '<div class="meta">Observed '+fmtDay(p.obsMs)+' '+fmtSGT(p.obsMs)+' ('+fmtUTC(p.obsMs)+') · '
-           + ageText((Date.now()-p.obsMs)/60000)+' ago'
-           + (p.ceiling!=null?' · ceiling '+p.ceiling+' ft':' · no ceiling')
-           + (p.windVar?' · wind varying '+esc(p.windVar.replace("V","–"))+'°':'')
-           + (d.metarSrc==="VATSIM"?' · source VATSIM (no METAR on MET Norway)':'')
-           + '</div>';
+      h += '<div class="lbl">METAR'+(d.metarSrc==="VATSIM"?' · via VATSIM':'')+'</div>';
+      if (display.format==="decoded"){
+        h += decodedMetarHtml(d,p);
+      } else {
+        h += '<div class="raw">'+esc(d.metar)+'</div>';
+        if (p && p.obsMs!=null)
+          h += '<div class="meta">Observed '+fmtDay(p.obsMs)+' '+fmtSGT(p.obsMs)+' ('+fmtUTC(p.obsMs)+') · '
+             + ageText((Date.now()-p.obsMs)/60000)+' ago'
+             + (p.ceiling!=null?' · ceiling '+p.ceiling+' ft':' · no ceiling')
+             + (p.windVar?' · wind varying '+esc(p.windVar.replace("V","–"))+'°':'')
+             + (d.metarSrc==="VATSIM"?' · source VATSIM (no METAR on MET Norway)':'')
+             + '</div>';
+      }
     } else {
       h += '<div class="lbl">METAR</div><div class="meta">Not available.</div>';
     }
-    if (d.taf){
-      h += '<div class="lbl">TAF'+(d.tafSrc?' · '+esc(d.tafSrc):'')+'</div><div class="raw">'+esc(d.taf)+'</div>';
-    } else if (it.icao==="WIDD"){
-      h += '<div class="lbl">TAF</div><div class="meta">No WIDD TAF on MET Norway — TAF via BMKG: '
-         + '<a href="https://web-aviation.bmkg.go.id" target="_blank" rel="noopener">web-aviation.bmkg.go.id</a></div>';
-    } else {
-      h += '<div class="lbl">TAF</div><div class="meta">No TAF available for '+it.icao+' from MET Norway / NOAA / national service.</div>';
+    if (display.show!=="metar"){
+      if (d.taf){
+        h += '<div class="lbl">TAF'+(d.tafSrc?' · '+esc(d.tafSrc):'')+'</div>'
+           + (display.format==="decoded" ? decodedTafHtml(d.taf)
+                                          : '<div class="raw">'+esc(d.taf)+'</div>');
+      } else if (it.icao==="WIDD"){
+        h += '<div class="lbl">TAF</div><div class="meta">No WIDD TAF on MET Norway — TAF via BMKG: '
+           + '<a href="https://web-aviation.bmkg.go.id" target="_blank" rel="noopener">web-aviation.bmkg.go.id</a></div>';
+      } else {
+        h += '<div class="lbl">TAF</div><div class="meta">No TAF available for '+it.icao+' from MET Norway / NOAA / national service.</div>';
+      }
     }
     h += '</div></div>';
     return h;
@@ -582,6 +727,14 @@
          + sec.items.map(function(it){ return rowHtml(sec,it); }).join("") + '</div>';
     });
     $("sections").innerHTML = h;
+    Array.prototype.forEach.call(document.querySelectorAll("#formatSeg button"), function(b){
+      b.className = b.getAttribute("data-format")===display.format ? "on" : "";
+      b.setAttribute("aria-pressed", b.getAttribute("data-format")===display.format);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("#showSeg button"), function(b){
+      b.className = b.getAttribute("data-show")===display.show ? "on" : "";
+      b.setAttribute("aria-pressed", b.getAttribute("data-show")===display.show);
+    });
     updateStatus();
   }
 
@@ -757,7 +910,16 @@
     try{ localStorage.setItem("aerowx:lastDest", route.dest); }catch(err){}
     if (navigator.onLine) refresh();
   });
+  $("formatSeg").addEventListener("click", function(e){
+    var b=e.target.closest("button[data-format]"); if (!b) return;
+    display.format=b.getAttribute("data-format"); saveDisplay(); render();
+  });
+  $("showSeg").addEventListener("click", function(e){
+    var b=e.target.closest("button[data-show]"); if (!b) return;
+    display.show=b.getAttribute("data-show"); saveDisplay(); render();
+  });
   $("sections").addEventListener("click", function(e){
+    if (display.format!=="summary") return;   // already inline — nothing to expand
     if (e.target.closest("a")) return;
     var b=e.target.closest(".row"); if (!b) return;
     var key=b.getAttribute("data-key");
