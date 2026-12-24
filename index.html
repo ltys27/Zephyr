@@ -56,14 +56,13 @@
 
   /* destination picker */
   .picker-label{ font-size:.78rem; color:var(--faint); text-transform:uppercase; letter-spacing:.08em; margin:4px 0 7px; }
-  .chips{ display:flex; flex-wrap:wrap; gap:7px; margin-bottom:16px; }
-  .chip{
-    background:var(--panel2); border:1px solid var(--line); border-radius:999px;
-    padding:8px 14px; font-weight:700; font-size:.9rem; min-height:38px; letter-spacing:.03em;
+  .dest-select{
+    display:block; width:100%; margin-bottom:16px; appearance:none; -webkit-appearance:none;
+    background:var(--panel2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' viewBox='0 0 14 9'%3E%3Cpath d='M1 1l6 6 6-6' fill='none' stroke='%23ff7a00' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 16px center;
+    border:1px solid var(--line); border-radius:14px; color:var(--text);
+    padding:13px 44px 13px 15px; font:inherit; font-weight:700; font-size:1.02rem; min-height:50px;
   }
-  .chip small{ color:var(--dim); font-weight:500; margin-left:5px; letter-spacing:0; }
-  .chip[aria-pressed="true"]{ background:#fff; color:#000; border-color:#fff; }
-  .chip[aria-pressed="true"] small{ color:#444; }
+  .dest-select:focus{ outline:2px solid var(--orange); outline-offset:1px; }
 
   /* sections + rows */
   h2.section{
@@ -146,8 +145,8 @@
 
   <div class="offline-banner" id="offlineBanner"></div>
 
-  <div class="picker-label">Destination</div>
-  <div class="chips" id="chips" role="group" aria-label="Choose destination"></div>
+  <label class="picker-label" for="destSelect">Destination</label>
+  <select class="dest-select" id="destSelect" aria-label="Choose destination"></select>
 
   <main id="sections"></main>
 
@@ -170,32 +169,153 @@
   /* ---------- data ---------- */
   var NAMES = {
     WSSS:"Singapore, Changi", WSAP:"Singapore, Paya Lebar", WIDD:"Batam, Hang Nadim",
-    WMKJ:"Johor Bahru, Senai", WMKK:"Kuala Lumpur Intl", WMKC:"Kota Bharu",
-    WMKD:"Kuantan", WMKP:"Penang Intl", WMKL:"Langkawi Intl",
-    VVTS:"Ho Chi Minh City", VVCR:"Cam Ranh", VVPQ:"Phu Quoc", VVDN:"Da Nang",
-    VTBS:"Bangkok, Suvarnabhumi", VTBD:"Bangkok, Don Mueang", VTBU:"U-Tapao / Pattaya",
-    VTSM:"Ko Samui", VTSS:"Hat Yai", VTSG:"Krabi", VTSP:"Phuket",
-    VHHH:"Hong Kong Intl", VMMC:"Macau Intl", ZGSZ:"Shenzhen Bao'an", ZGGG:"Guangzhou Baiyun",
-    WADD:"Bali, Denpasar", WADL:"Lombok Intl", WARR:"Surabaya, Juanda", WAHS:"Semarang",
-    WIII:"Jakarta, Soekarno-Hatta", WIIH:"Jakarta, Halim", WIPP:"Palembang"
+    WMKJ:"Johor Bahru, Senai", VTBD:"Bangkok, Don Mueang", VTBU:"U-Tapao / Pattaya",
+    WIIH:"Jakarta, Halim",
+    RCKH:"Kaohsiung",
+    RCTP:"Taipei",
+    RJAA:"Tokyo Narita",
+    RJTT:"Tokyo Haneda",
+    RKPC:"Jeju",
+    RKPK:"Busan",
+    RKSI:"Seoul Incheon",
+    ROAH:"Okinawa",
+    RPLC:"Clark",
+    RPLL:"Manila",
+    RPMD:"Davao",
+    RPVI:"Iloilo",
+    RPVM:"Cebu",
+    VCBI:"Colombo",
+    VHHH:"Hong Kong",
+    VLVT:"Vientiane",
+    VMMC:"Macau",
+    VOCB:"Coimbatore",
+    VOMM:"Chennai",
+    VOTR:"Tiruchirappalli",
+    VOTV:"Thiruvananthapuram",
+    VOVZ:"Visakhapatnam",
+    VTBS:"Bangkok",
+    VTCC:"Chiang Mai",
+    VTSG:"Krabi",
+    VTSM:"Ko Samui",
+    VTSP:"Phuket",
+    VTSS:"Hat Yai",
+    VVCR:"Cam Ranh",
+    VVDN:"Da Nang",
+    VVNB:"Hanoi",
+    VVPQ:"Phu Quoc",
+    VVTS:"Ho Chi Minh City",
+    WAAA:"Makassar",
+    WADD:"Bali",
+    WADL:"Lombok",
+    WAHI:"Yogyakarta",
+    WAHS:"Semarang",
+    WALL:"Balikpapan",
+    WAMM:"Manado",
+    WARR:"Surabaya",
+    WBGG:"Kuching",
+    WBGR:"Miri",
+    WBKK:"Kota Kinabalu",
+    WIBB:"Pekanbaru",
+    WIII:"Jakarta",
+    WIMM:"Medan",
+    WIPP:"Palembang",
+    WMKC:"Kota Bharu",
+    WMKD:"Kuantan",
+    WMKI:"Ipoh",
+    WMKK:"Kuala Lumpur",
+    WMKL:"Langkawi",
+    WMKP:"Penang",
+    WMSA:"Subang",
+    ZBTJ:"Tianjin",
+    ZGGG:"Guangzhou",
+    ZGHA:"Changsha",
+    ZGNN:"Nanning",
+    ZGOW:"Jieyang",
+    ZGSZ:"Shenzhen Bao'an",
+    ZHCC:"Zhengzhou",
+    ZHHH:"Wuhan",
+    ZJHK:"Haikou",
+    ZLXY:"Xi'an",
+    ZPPP:"Kunming",
+    ZSCN:"Nanchang",
+    ZSFZ:"Fuzhou",
+    ZSJN:"Jinan",
+    ZSNB:"Ningbo",
+    ZSNJ:"Nanjing"
   };
   var BASE = "WSSS";
   var BASE_ALT = ["WSAP","WIDD","WMKJ","WMKK"];
+  // All destinations from Larry's 64-airport FlightOps snapshot (excl. SIN base),
+  // sorted by city. Enroute alternates from his airport cards where recorded;
+  // destination alternates curated — OFP prevails.
   var ROUTES = [
-    { dest:"VVTS", iata:"SGN", city:"Ho Chi Minh City", enr:["WMKC","WMKD"], alt:["VVCR","VVPQ","VVDN"] },
-    { dest:"VTBS", iata:"BKK", city:"Bangkok",         enr:["WMKP","VTSS","VTSG"], alt:["VTBD","VTBU","VTSM"] },
-    { dest:"WADD", iata:"DPS", city:"Bali",            enr:["WARR"], alt:["WADL","WARR"] },
-    { dest:"VHHH", iata:"HKG", city:"Hong Kong",       enr:["VVTS","VVDN"], alt:["VMMC","ZGSZ","ZGGG"] },
-    { dest:"WMKP", iata:"PEN", city:"Penang",          enr:["WMKK"], alt:["WMKL","WMKC","WMKK"] },
-    { dest:"VTSP", iata:"HKT", city:"Phuket",          enr:["WMKP","VTSG"], alt:["VTSM","VTSS","VTSG"] },
-    { dest:"VMMC", iata:"MFM", city:"Macau",           enr:["VVTS","VVDN"], alt:["VHHH","ZGSZ","ZGGG"] },
-    { dest:"WARR", iata:"SUB", city:"Surabaya",        enr:["WIII"], alt:["WADD","WAHS","WIII"] },
-    { dest:"WIII", iata:"CGK", city:"Jakarta",         enr:["WIDD","WIPP"], alt:["WIIH","WIPP","WIDD"] },
-    { dest:"WMKK", iata:"KUL", city:"Kuala Lumpur",    enr:["WMKJ"], alt:["WMKJ","WMKP"] }
+    { dest:"WADD", iata:"DPS", city:"Bali", enr:["WARR"], alt:["WADL", "WARR"] },
+    { dest:"WALL", iata:"BPN", city:"Balikpapan", enr:["WIII", "WARR"], alt:["WAAA", "WAMM"] },
+    { dest:"VTBS", iata:"BKK", city:"Bangkok", enr:["WMKP", "VTSS", "VTSG"], alt:["VTBD", "VTBU", "VTSM"] },
+    { dest:"RPVM", iata:"CEB", city:"Cebu", enr:["WMKD", "VVTS"], alt:["RPVI", "RPLL"] },
+    { dest:"ZGHA", iata:"CSX", city:"Changsha", enr:["WMKC", "VVTS", "VVDN", "VVNB"], alt:["ZHHH", "ZGGG"] },
+    { dest:"VOMM", iata:"MAA", city:"Chennai", enr:["WMKK", "WMKC", "VTBS"], alt:["VOCB", "VOTR"] },
+    { dest:"VTCC", iata:"CNX", city:"Chiang Mai", enr:["WMKK", "WMKC", "VTBS"], alt:["VTBS", "VLVT"] },
+    { dest:"RPLC", iata:"CRK", city:"Clark", enr:["WMKD", "VVTS"], alt:["RPLL"] },
+    { dest:"VOCB", iata:"CJB", city:"Coimbatore", enr:["WIMM", "VTSP", "VOMM"], alt:["VOMM", "VOTV"] },
+    { dest:"VVDN", iata:"DAD", city:"Da Nang", enr:["WMKC", "VVTS"], alt:["VVTS", "VVNB"] },
+    { dest:"RPMD", iata:"DVO", city:"Davao", enr:["WMKD", "VVTS"], alt:["RPVM", "WAMM"] },
+    { dest:"ZSFZ", iata:"FOC", city:"Fuzhou", enr:["WMKC", "VVTS", "VVDN", "VVNB"], alt:["ZGOW", "ZSNB"] },
+    { dest:"ZGGG", iata:"CAN", city:"Guangzhou", enr:["WMKC", "VVTS", "VVDN", "VVNB"], alt:["ZGSZ", "VHHH"] },
+    { dest:"ZJHK", iata:"HAK", city:"Haikou", enr:["WMKC", "VVTS", "VVDN"], alt:["VMMC", "VHHH"] },
+    { dest:"VVNB", iata:"HAN", city:"Hanoi", enr:["WMKC", "VVTS"], alt:["VVDN", "VVTS"] },
+    { dest:"VTSS", iata:"HDY", city:"Hat Yai", enr:["WMKP"], alt:["WMKP", "VTSP"] },
+    { dest:"VVTS", iata:"SGN", city:"Ho Chi Minh City", enr:["WMKC", "WMKD"], alt:["VVCR", "VVPQ", "VVDN"] },
+    { dest:"VHHH", iata:"HKG", city:"Hong Kong", enr:["VVTS", "VVDN"], alt:["VMMC", "ZGSZ", "ZGGG"] },
+    { dest:"RPVI", iata:"ILO", city:"Iloilo", enr:["WMKD", "VVTS"], alt:["RPVM", "RPLL"] },
+    { dest:"WMKI", iata:"IPH", city:"Ipoh", enr:["WMKJ", "WMKK"], alt:["WMKP", "WMKK"] },
+    { dest:"WIII", iata:"CGK", city:"Jakarta", enr:["WIDD", "WIPP"], alt:["WIIH", "WIPP", "WIDD"] },
+    { dest:"RKPC", iata:"CJU", city:"Jeju", enr:["VVTS", "VVDN", "ZGGG", "RCTP"], alt:["RKPK", "RKSI"] },
+    { dest:"ZGOW", iata:"SWA", city:"Jieyang", enr:["WMKC", "VVTS", "VVDN", "VVNB"], alt:["ZGGG", "ZSFZ"] },
+    { dest:"ZSJN", iata:"TNA", city:"Jinan", enr:["WMKC", "VVTS", "VVDN", "VVNB"], alt:["ZSNJ", "ZBTJ"] },
+    { dest:"VTSM", iata:"USM", city:"Ko Samui", enr:["WMKP", "VTSS"], alt:["VTSG", "VTSP"] },
+    { dest:"WMKC", iata:"KBR", city:"Kota Bharu", enr:["WMKJ", "WMKK"], alt:["WMKD", "WMKK"] },
+    { dest:"WBKK", iata:"BKI", city:"Kota Kinabalu", enr:["WBGG", "WBGR"], alt:["WBGR", "WBGG"] },
+    { dest:"VTSG", iata:"KBV", city:"Krabi", enr:["WMKP", "VTSS"], alt:["VTSP", "VTSM"] },
+    { dest:"WMKK", iata:"KUL", city:"Kuala Lumpur", enr:["WMKJ"], alt:["WMKJ", "WMKP"] },
+    { dest:"WMKD", iata:"KUA", city:"Kuantan", enr:["WMKJ", "WMKK"], alt:["WMKC", "WMKK"] },
+    { dest:"WBGG", iata:"KCH", city:"Kuching", enr:["WIII", "WARR"], alt:["WBGR", "WBKK"] },
+    { dest:"ZPPP", iata:"KMG", city:"Kunming", enr:["WMKK", "VTSS", "VTBS", "VLVT"], alt:["VLVT", "VTBS"] },
+    { dest:"WMKL", iata:"LGK", city:"Langkawi", enr:["WMKJ", "WMKK"], alt:["WMKP", "WMKK"] },
+    { dest:"WADL", iata:"LOP", city:"Lombok", enr:["WIII", "WARR"], alt:["WADD", "WARR"] },
+    { dest:"VMMC", iata:"MFM", city:"Macau", enr:["VVTS", "VVDN"], alt:["VHHH", "ZGSZ", "ZGGG"] },
+    { dest:"WAAA", iata:"UPG", city:"Makassar", enr:["WIII", "WARR"], alt:["WARR", "WADD"] },
+    { dest:"WAMM", iata:"MDC", city:"Manado", enr:["WIII", "WARR"], alt:["WALL", "RPMD"] },
+    { dest:"RPLL", iata:"MNL", city:"Manila", enr:["WMKD", "VVTS"], alt:["RPLC", "RPVM"] },
+    { dest:"WIMM", iata:"KNO", city:"Medan", enr:["WMKJ", "WMKK"], alt:["WIBB", "WMKP"] },
+    { dest:"WBGR", iata:"MYY", city:"Miri", enr:["WIII", "WARR"], alt:["WBKK", "WBGG"] },
+    { dest:"ZSCN", iata:"KHN", city:"Nanchang", enr:["WMKC", "VVTS", "VVDN", "VVNB"], alt:["ZSNJ", "ZSFZ"] },
+    { dest:"ZSNJ", iata:"NKG", city:"Nanjing", enr:["WMKC", "VVTS", "VVDN", "VVNB"], alt:["ZSNB", "ZSJN"] },
+    { dest:"ZGNN", iata:"NNG", city:"Nanning", enr:["WMKC", "VVTS", "VVDN", "VVNB"], alt:["ZGGG", "VVNB"] },
+    { dest:"ZSNB", iata:"NGB", city:"Ningbo", enr:["WMKC", "VVTS", "VVDN", "VVNB"], alt:["ZSNJ", "ZSFZ"] },
+    { dest:"ROAH", iata:"OKA", city:"Okinawa", enr:["VVTS", "RPLC", "RCKH"], alt:["RCTP", "RCKH"] },
+    { dest:"WIBB", iata:"PKU", city:"Pekanbaru", enr:["WMKJ", "WMKK"], alt:["WIMM", "WMKP"] },
+    { dest:"WMKP", iata:"PEN", city:"Penang", enr:["WMKK"], alt:["WMKL", "WMKC", "WMKK"] },
+    { dest:"VVPQ", iata:"PQC", city:"Phu Quoc", enr:["WMKC", "VVTS"], alt:["VVTS", "VTBS"] },
+    { dest:"VTSP", iata:"HKT", city:"Phuket", enr:["WMKP", "VTSG"], alt:["VTSM", "VTSS", "VTSG"] },
+    { dest:"WAHS", iata:"SRG", city:"Semarang", enr:["WIPP", "WIII"], alt:["WAHI", "WIII"] },
+    { dest:"WMSA", iata:"SZB", city:"Subang", enr:["WMKJ", "WMKK"], alt:["WMKK", "WMKP"] },
+    { dest:"WARR", iata:"SUB", city:"Surabaya", enr:["WIII"], alt:["WADD", "WAHS", "WIII"] },
+    { dest:"RCTP", iata:"TPE", city:"Taipei", enr:["VVTS", "VVDN", "ZGGG"], alt:["RCKH", "VHHH"] },
+    { dest:"VOTV", iata:"TRV", city:"Thiruvananthapuram", enr:["VTSG", "VOMM", "WMKK", "WIMM", "VCBI"], alt:["VOMM", "VOCB"] },
+    { dest:"ZBTJ", iata:"TSN", city:"Tianjin", enr:["WMKC", "VVTS", "VVDN", "VVNB"], alt:["ZSNJ", "ZSNB"] },
+    { dest:"VOTR", iata:"TRZ", city:"Tiruchirappalli", enr:["WMKK", "WMKC", "VTBS"], alt:["VOMM", "VOCB"] },
+    { dest:"RJAA", iata:"NRT", city:"Tokyo Narita", enr:["VVTS", "VVDN", "ZGGG", "RCTP"], alt:["RJTT", "RCTP"] },
+    { dest:"VLVT", iata:"VTE", city:"Vientiane", enr:["WMKK", "WMKC", "VTBS"], alt:["VTBS", "VTCC"] },
+    { dest:"VOVZ", iata:"VTZ", city:"Visakhapatnam", enr:["WMKK", "WMKC", "VTBS"], alt:["VOMM", "VTBS"] },
+    { dest:"ZHHH", iata:"WUH", city:"Wuhan", enr:["WMKC", "VVTS", "VVDN", "VVNB"], alt:["ZHCC", "ZGHA"] },
+    { dest:"ZLXY", iata:"XIY", city:"Xi'an", enr:["WMKC", "VVTS", "VVDN", "VVNB"], alt:["ZHCC", "ZSNJ"] },
+    { dest:"WAHI", iata:"YIA", city:"Yogyakarta", enr:["WIPP", "WIII"], alt:["WAHS", "WIII"] },
+    { dest:"ZHCC", iata:"CGO", city:"Zhengzhou", enr:["WMKC", "VVTS", "VVDN", "VVNB", "ZGNN", "ZGHA"], alt:["ZHHH", "ZGHA"] }
   ];
 
   /* ---------- state ---------- */
-  var route = ROUTES[0];
+  var route = ROUTES.filter(function(r){return r.dest==="VVTS";})[0] || ROUTES[0];
   try {
     var lastDest = localStorage.getItem("aerowx:lastDest");
     for (var i=0;i<ROUTES.length;i++) if (ROUTES[i].dest===lastDest) route = ROUTES[i];
@@ -424,12 +544,16 @@
   function render(){
     $("routeTitle").innerHTML = "SIN <span class=\"arrow\">→</span> "+route.iata;
     $("routeSub").textContent = "Singapore Changi → "+route.city+" · return leg included";
-    var chips="";
-    ROUTES.forEach(function(r){
-      chips += '<button class="chip" data-dest="'+r.dest+'" aria-pressed="'+(r===route)+'">'
-             + r.iata+'<small>'+esc(r.city)+'</small></button>';
-    });
-    $("chips").innerHTML = chips;
+    var sel=$("destSelect");
+    if (!sel.options.length){
+      ROUTES.forEach(function(r){
+        var o=document.createElement("option");
+        o.value=r.dest;
+        o.textContent=r.iata+" — "+r.city+" ("+r.dest+")";
+        sel.appendChild(o);
+      });
+    }
+    if (sel.value!==route.dest) sel.value=route.dest;
 
     var h="";
     sectionsFor(route).forEach(function(sec){
@@ -568,9 +692,8 @@
   }
 
   /* ---------- events ---------- */
-  $("chips").addEventListener("click", function(e){
-    var b=e.target.closest("[data-dest]"); if (!b) return;
-    for (var i=0;i<ROUTES.length;i++) if (ROUTES[i].dest===b.getAttribute("data-dest")) route=ROUTES[i];
+  $("destSelect").addEventListener("change", function(e){
+    for (var i=0;i<ROUTES.length;i++) if (ROUTES[i].dest===e.target.value) route=ROUTES[i];
     openSet={};
     loadCache();          // cached first, instantly — works offline
     render();
