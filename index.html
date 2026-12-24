@@ -242,7 +242,7 @@
     </ol>
   </div>
 
-  <p class="foot">METAR/TAF: MET Norway (api.met.no) first; stations it misses (e.g. VVTS, VVDN, VVNB, WAHS, WIDD, VOTV, VOVZ) fall back to NOAA Aviation Weather Center, and Indonesian stations to BMKG, labelled by source. METAR falls back to NOAA AWC / VATSIM (newest report wins) where needed. Flight category from ceiling &amp; visibility. Destination alternates: Combined Airport Briefing 02 Dec 2026 (A320). Enroute alternates curated — OFP/bug card prevails. Always cross-check against the OFP and official briefing before flight.</p>
+  <p class="foot">METAR/TAF: MET Norway (api.met.no) and NOAA Aviation Weather Center, whichever report is newer, labelled by source; METAR also checks VATSIM when both are missing or over 45 min old. The NOAA data is republished by this app every 10 minutes or so, so it can trail NOAA slightly. Flight category from ceiling &amp; visibility. Destination alternates: Combined Airport Briefing 02 Dec 2026 (A320). Enroute alternates curated — OFP/bug card prevails. Always cross-check against the OFP and official briefing before flight.</p>
 </div>
 
 <script>
@@ -844,7 +844,7 @@
     // Show setting drops the TAF block (and badge) in METAR-only mode.
     h += '<div class="detail">';
     if (d.metar){
-      h += '<div class="lbl">METAR'+(d.metarSrc==="VATSIM"?' · via VATSIM':'')+'</div>';
+      h += '<div class="lbl">METAR'+(d.metarSrc?' · '+esc(d.metarSrc):'')+'</div>';
       if (display.format==="decoded"){
         h += decodedMetarHtml(d,p);
       } else {
@@ -854,7 +854,6 @@
              + ageText((Date.now()-p.obsMs)/60000)+' ago'
              + (p.ceiling!=null?' · ceiling '+p.ceiling+' ft':' · no ceiling')
              + (p.windVar?' · wind varying '+esc(p.windVar.replace("V","–"))+'°':'')
-             + (d.metarSrc==="VATSIM"?' · source VATSIM (no METAR on MET Norway)':'')
              + '</div>';
       }
     } else {
@@ -866,10 +865,10 @@
            + (display.format==="decoded" ? decodedTafHtml(d.taf)
                                           : '<div class="raw">'+hlRaw(d.taf)+'</div>');
       } else if (it.icao==="WIDD"){
-        h += '<div class="lbl">TAF</div><div class="meta">No WIDD TAF on MET Norway — TAF via BMKG: '
+        h += '<div class="lbl">TAF</div><div class="meta">No WIDD TAF on MET Norway or NOAA — TAF via BMKG: '
            + '<a href="https://web-aviation.bmkg.go.id" target="_blank" rel="noopener">web-aviation.bmkg.go.id</a></div>';
       } else {
-        h += '<div class="lbl">TAF</div><div class="meta">No TAF available for '+it.icao+' from MET Norway / NOAA / national service.</div>';
+        h += '<div class="lbl">TAF</div><div class="meta">No TAF available for '+it.icao+' from MET Norway or NOAA.</div>';
       }
     }
     h += '</div></div>';
@@ -973,7 +972,7 @@
     } catch(e){}
   }
 
-  /* ---------- fetch (MET Norway) ---------- */
+  /* ---------- fetch (MET Norway + NOAA feed + VATSIM) ---------- */
   function latestReport(text){
     if (!text) return null;
     var lines=text.split(/\r?\n/), reports=[], cur=null;
@@ -993,7 +992,7 @@
   }
   function fetchText(url){
     var ctrl = ("AbortController" in window) ? new AbortController() : null;
-    var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 12000) : null;
+    var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 8000) : null;
     return fetch(url, ctrl?{signal:ctrl.signal,cache:"no-store"}:{cache:"no-store"})
       .then(function(res){
         if (timer) clearTimeout(timer);
@@ -1001,22 +1000,6 @@
         return res.text();
       })
       .catch(function(e){ if (timer) clearTimeout(timer); throw e; });
-  }
-  function bust(url){ return url + (url.indexOf("?")>=0?"&":"?") + "_=" + Date.now(); }
-  function viaProxy(url){
-    // Cache-bust both the target and the proxy wrapper: AllOrigins/CDN can
-    // otherwise serve a stale report (VVTS 0700Z after 0730Z was issued).
-    return fetchText("https://api.allorigins.win/raw?url="+encodeURIComponent(bust(url))+"&_="+Date.now());
-  }
-  function extractMetar(text,icao){
-    if(!text) return null;
-    var t=text.replace(/<[^>]+>/g," ").replace(/&amp;/g,"&").replace(/\s+/g," ");
-    var re=new RegExp("(?:METAR|SPECI)\\s+"+icao+"\\s+\\d{6}Z[^=]*","i");
-    var m=t.match(re);
-    if(m) return m[0].trim();
-    re=new RegExp("\\b"+icao+"\\s+\\d{6}Z[^=]*","i");
-    m=t.match(re);
-    return m ? "METAR "+m[0].trim() : null;
   }
   function metarObsMs(text){ var p=parseMetar(text); return (p&&p.obsMs!=null)?p.obsMs:-1; }
   function newestMetar(list){
@@ -1027,88 +1010,94 @@
     });
     return best;
   }
-  function fetchMetar(icao){
-    // Primary: MET Norway. It returns an empty body for some stations
-    // (verified VVTS, VVDN) and can lag, so when it is missing or >45 min
-    // old, check NOAA AWC (via proxy, retry once, cache-busted) and VATSIM
-    // in parallel and keep the NEWEST report — never a stale first hit.
-    var base="https://api.met.no/weatherapi/tafmetar/1.0/";
-    return fetchText(bust(base+"metar.txt?icao="+icao)).then(latestReport)
-      .catch(function(){ return null; })
-      .then(function(metar){
-        var primary = metar ? { text:metar, src:"MET Norway" } : null;
-        var ageMin = primary ? (Date.now()-metarObsMs(metar))/60000 : null;
-        if (primary && ageMin!=null && ageMin<=45) return primary;
-        var awc="https://aviationweather.gov/api/data/metar?ids="+icao+"&format=raw";
-        var noaa = viaProxy(awc)
-          .catch(function(){
-            return fetchText("https://api.allorigins.win/get?url="+encodeURIComponent(bust(awc))+"&_="+Date.now())
-              .then(function(t){ try{ return JSON.parse(t).contents||""; }catch(e){ return t; } });
-          })
-          .catch(function(){ return viaProxy(awc); })
-          .then(function(t){ var x=extractMetar(t,icao); return x?{text:x,src:"NOAA AWC"}:null; })
-          .catch(function(){ return null; });
-        var vatsim = fetchText(bust("https://metar.vatsim.net/"+icao))
-          .then(function(text){
-            var line=(text||"").trim().split(/\r?\n/)[0].trim().replace(/=\s*$/,"");
-            var m=line.match(new RegExp("^(?:METAR\\s+)?"+icao+"\\s+\\d{6}Z\\b.*$"));
-            if (!m) return null;
-            return { text:"METAR "+line.replace(/^METAR\s+/,""), src:"VATSIM" };
-          })
-          .catch(function(){ return null; });
-        return Promise.all([noaa,vatsim]).then(function(r){
-          return newestMetar([primary,r[0],r[1]]);
-        });
-      });
+  function report(kind,src){   // wrap a raw report, with a consistent METAR/TAF prefix
+    return function(t){
+      if (!t) return null;
+      if (kind==="metar" && !/^(METAR|SPECI)\s/.test(t)) t="METAR "+t;
+      if (kind==="taf" && !/^TAF\s/.test(t)) t="TAF "+t;
+      return { text:t, src:src };
+    };
   }
-  function tafFresh(taf,icao){
-    if(!taf) return false;
+  function none(){ return null; }
+  // NOTE: no cache-busting query parameters on these APIs. MET Norway answers
+  // an unknown parameter with HTTP 400 (and no CORS header), which kills the
+  // request; fetchText already sends cache:"no-store".
+  var METNO="https://api.met.no/weatherapi/tafmetar/1.0/";
+  // NOAA Aviation Weather Center has no CORS, so the repo's "Weather data"
+  // workflow publishes its METAR/TAF for every station to the wx-data branch.
+  // One small file covers all stations; fetched at most once a minute.
+  var WX_FEED="https://raw.githubusercontent.com/ltys27/Zephyr/wx-data/wx.json";
+  var feedP=null, feedAt=0;
+  function noaaFeed(){
+    if (!feedP || Date.now()-feedAt>60000){
+      feedAt=Date.now();
+      feedP=fetchText(WX_FEED).then(function(t){ return JSON.parse(t); }).catch(none);
+    }
+    return feedP;
+  }
+  function fromFeed(kind,icao){
+    return noaaFeed().then(function(f){ return report(kind,"NOAA AWC")(f && f[kind] && f[kind][icao]); });
+  }
+  function fetchMetar(icao){
+    // MET Norway (direct) and NOAA (repo feed) together, newest report wins.
+    // MET Norway has no data for some stations (VVTS, VVDN) and either can
+    // lag; if the best is still missing or >45 min old, ask VATSIM as well.
+    var metno=fetchText(METNO+"metar.txt?icao="+icao).then(latestReport).then(report("metar","MET Norway")).catch(none);
+    return Promise.all([metno, fromFeed("metar",icao)]).then(function(r){
+      var best=newestMetar(r);
+      if (best && (Date.now()-metarObsMs(best.text))/60000<=45) return best;
+      return fetchText("https://metar.vatsim.net/"+icao)
+        .then(function(text){
+          var line=(text||"").trim().split(/\r?\n/)[0].trim().replace(/=\s*$/,"");
+          if (!new RegExp("^(?:METAR\\s+)?"+icao+"\\s+\\d{6}Z\\b").test(line)) return null;
+          return report("metar","VATSIM")(line);
+        })
+        .catch(none)
+        .then(function(v){ return newestMetar([best,v]); });
+    });
+  }
+  function tafIssueMs(taf,icao){
+    if(!taf) return null;
     var m=taf.match(new RegExp("(?:TAF\\s+(?:AMD\\s+|COR\\s+)?)?"+icao+"\\s+(\\d{2})(\\d{2})(\\d{2})Z"));
-    if(!m) return false;
+    if(!m) return null;
     var now=new Date(), d=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),+m[1],+m[2],+m[3]));
     if(d-now>86400000) d=new Date(d-86400000*28);
-    return (now-d) < 36*3600000 && (now-d) > -6*3600000;
+    return d.getTime();
   }
-  function extractTaf(text,icao){
-    if(!text) return null;
-    var t=text.replace(/<[^>]+>/g," ").replace(/&amp;/g,"&").replace(/\s+/g," ");
-    var re=new RegExp("TAF\\s+(?:AMD\\s+|COR\\s+)?"+icao+"\\s+\\d{6}Z[^=]*","i");
-    var m=t.match(re); if(m) return m[0].trim();
-    var r=latestReport(text);
-    return (r && r.indexOf(icao)>=0) ? r : null;
+  function tafFresh(taf,icao){
+    var t=tafIssueMs(taf,icao);
+    if (t==null) return false;
+    var age=Date.now()-t;
+    return age < 36*3600000 && age > -6*3600000;
   }
   function fetchTaf(icao){
-    var base="https://api.met.no/weatherapi/tafmetar/1.0/";
-    return fetchText(bust(base+"taf.txt?icao="+icao)).then(latestReport).catch(function(){return null;})
-    .then(function(taf){
-      if(tafFresh(taf,icao)) return {text:taf,src:"MET Norway"};
-      // NOAA AWC has the stations MET Norway misses but no CORS — via proxy, retry once (flaky)
-      var awc="https://aviationweather.gov/api/data/taf?ids="+icao+"&format=raw";
-      return viaProxy(awc).catch(function(){return viaProxy(awc);})
-        .then(function(t){ var x=extractTaf(t,icao); return tafFresh(x,icao)?{text:x,src:"NOAA AWC"}:null; })
-        .catch(function(){return null;});
-    }).then(function(r){
-      if(r) return r;
-      // National service: BMKG (Indonesia) station feed, via proxy (direct is geo/CORS blocked)
-      if(/^(WA|WI|WQ)/.test(icao)){
-        return viaProxy("https://web-aviation.bmkg.go.id/latest/station.xml")
-          .then(function(t){ var x=extractTaf(t,icao); return tafFresh(x,icao)?{text:x,src:"BMKG"}:null; })
-          .catch(function(){return null;});
-      }
-      return null;
+    // MET Norway and NOAA together; the most recently issued valid TAF wins.
+    var metno=fetchText(METNO+"taf.txt?icao="+icao).then(latestReport).then(report("taf","MET Norway")).catch(none);
+    return Promise.all([metno, fromFeed("taf",icao)]).then(function(r){
+      var best=null;
+      r.forEach(function(x){
+        if (!x || !tafFresh(x.text,icao)) return;
+        if (!best || tafIssueMs(x.text,icao)>tafIssueMs(best.text,icao)) best=x;
+      });
+      return best;
     });
   }
   function fetchStation(icao){
-    return Promise.all([fetchMetar(icao),fetchTaf(icao)]).then(function(r){
-      var prev=data[icao]||{};
-      var got=false;
-      if (r[0] && (!prev.metar || metarObsMs(r[0].text)>=metarObsMs(prev.metar))){
-        prev.metar=r[0].text; prev.metarSrc=r[0].src; got=true;
-      } else if (r[0]){ got=true; } // fetched older than cache: keep cache, still a successful refresh
-      if (r[1]){ prev.taf=r[1].text; prev.tafSrc=r[1].src; got=true; }
-      if (got) data[icao]=prev;
-      return got;
-    });
+    // METAR and TAF land independently, so one slow source never holds up the row.
+    var got=false;
+    function slot(){ return data[icao] || (data[icao]={}); }
+    var pm=fetchMetar(icao).then(function(r){
+      if (!r) return;
+      var prev=slot();
+      if (!prev.metar || metarObsMs(r.text)>=metarObsMs(prev.metar)){ prev.metar=r.text; prev.metarSrc=r.src; }
+      got=true; render();
+    }).catch(none);
+    var pt=fetchTaf(icao).then(function(r){
+      if (!r) return;
+      var prev=slot(); prev.taf=r.text; prev.tafSrc=r.src;
+      got=true; render();
+    }).catch(none);
+    return Promise.all([pm,pt]).then(function(){ return got; });
   }
   function refresh(){
     if (fetching) return;
