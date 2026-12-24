@@ -1097,10 +1097,10 @@
     $("routeTitle").innerHTML = "SIN <span class=\"arrow\">→</span> "+route.iata;
     var sel=$("destSelect");
     if (!sel.options.length){
-      ROUTES.forEach(function(r){
-        var o=document.createElement("option");
+      ROUTES.slice().sort(function(a,b){ return a.dest<b.dest?-1:(a.dest>b.dest?1:0); }).forEach(function(r){
+        var o=document.createElement("option");   // listed by ICAO code
         o.value=r.dest;
-        o.textContent=r.iata+" — "+r.city+" ("+r.dest+")";
+        o.textContent=r.dest+" — "+r.city+" ("+r.iata+")";
         sel.appendChild(o);
       });
     }
