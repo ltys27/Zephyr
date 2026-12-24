@@ -1058,12 +1058,46 @@
   function fromFeed(kind,icao){
     return noaaFeed().then(function(f){ return report(kind,"NOAA AWC")(f && f[kind] && f[kind][icao]); });
   }
+  // Live NOAA through the ZEPHYR Cloudflare Worker (worker/wx-proxy.js): one
+  // request per kind for the whole route, at most every 30 s. The repo feed
+  // above is the backup if the Worker fails or has nothing for a station.
+  var WX_PROXY="https://zephyr-wx.zephyr4wx-0ae.workers.dev/";
+  var live={};
+  function parseBulk(text){   // raw NOAA text -> { ICAO: report }, first (newest) wins
+    var out={}, cur=null;
+    function flush(){
+      if (!cur) return;
+      var t=cur.replace(/\s+/g," ").trim().replace(/=\s*$/,"");
+      var m=t.match(/^(?:METAR |SPECI |TAF )?(?:AMD |COR )?([A-Z]{4}) /);
+      if (m && !out[m[1]]) out[m[1]]=t;
+      cur=null;
+    }
+    (text||"").split(/\r?\n/).forEach(function(l){
+      if (!l.trim()) return flush();
+      if (/^\s/.test(l) && cur) cur+=" "+l; else { flush(); cur=l; }
+    });
+    flush();
+    return out;
+  }
+  function noaaLive(kind){
+    var ids=allStations(route).join(","), c=live[kind];
+    if (!c || c.ids!==ids || Date.now()-c.at>30000){
+      c=live[kind]={ ids:ids, at:Date.now(),
+        p:fetchText(WX_PROXY+"?kind="+kind+"&ids="+ids).then(parseBulk).catch(none) };
+    }
+    return c.p;
+  }
+  function fromNoaa(kind,icao){
+    return noaaLive(kind).then(function(m){
+      return (m && m[icao]) ? report(kind,"NOAA AWC")(m[icao]) : fromFeed(kind,icao);
+    });
+  }
   function fetchMetar(icao){
-    // MET Norway (direct) and NOAA (repo feed) together, newest report wins.
+    // MET Norway (direct) and NOAA (live) together, newest report wins.
     // MET Norway has no data for some stations (VVTS, VVDN) and either can
     // lag; if the best is still missing or >45 min old, ask VATSIM as well.
     var metno=fetchText(METNO+"metar.txt?icao="+icao).then(latestReport).then(report("metar","MET Norway")).catch(none);
-    return Promise.all([metno, fromFeed("metar",icao)]).then(function(r){
+    return Promise.all([metno, fromNoaa("metar",icao)]).then(function(r){
       var best=newestMetar(r);
       if (best && (Date.now()-metarObsMs(best.text))/60000<=45) return best;
       return fetchText("https://metar.vatsim.net/"+icao)
@@ -1093,7 +1127,7 @@
   function fetchTaf(icao){
     // MET Norway and NOAA together; the most recently issued valid TAF wins.
     var metno=fetchText(METNO+"taf.txt?icao="+icao).then(latestReport).then(report("taf","MET Norway")).catch(none);
-    return Promise.all([metno, fromFeed("taf",icao)]).then(function(r){
+    return Promise.all([metno, fromNoaa("taf",icao)]).then(function(r){
       var best=null;
       r.forEach(function(x){
         if (!x || !tafFresh(x.text,icao)) return;
